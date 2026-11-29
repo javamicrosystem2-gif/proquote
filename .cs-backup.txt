@@ -1,0 +1,32 @@
+// ===== بحث العميل: مربع بحث فوق كل قائمة عملاء =====
+function _csInit(sid){
+var sel=document.getElementById(sid);if(!sel)return;
+if(sel.previousElementSibling&&sel.previousElementSibling.classList.contains('cs-wrap'))return;
+var wrap=document.createElement('div');wrap.className='cs-wrap';
+wrap.style.cssText='margin-bottom:4px;position:relative';
+var inp=document.createElement('input');
+inp.className='fi';inp.style.cssText='width:100%;font-size:11px;padding:4px 8px';
+inp.placeholder='🔍 ابحث عن عميل...';
+inp.oninput=function(){_csFilter(sid,wrap,this.value)};
+var list=document.createElement('div');
+list.style.cssText='display:none;position:absolute;top:100%;right:0;left:0;background:var(--bg1);border:1px solid var(--brd);border-radius:8px;z-index:50;max-height:200px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.3)';
+wrap.appendChild(inp);wrap.appendChild(list);
+sel.parentNode.insertBefore(wrap,sel);
+sel._csList=list;sel._csInp=inp;
+inp.addEventListener('focus',function(){_csFilter(sid,wrap,'')});
+inp.addEventListener('blur',function(){setTimeout(function(){list.style.display='none'},200)});
+}
+function _csFilter(sid,wrap,q){
+var sel=document.getElementById(sid);var list=sel._csList;if(!list)return;
+q=(q||'').toLowerCase();
+var cs=ld(K.c).filter(function(c){return !q||(c.name||'').toLowerCase().includes(q)||(c.phone||'').toLowerCase().includes(q)||(c.code||'').toLowerCase().includes(q)});
+var html=cs.slice(0,20).map(function(c){
+return '<div class="cs-item" style="padding:6px 10px;cursor:pointer;font-size:11.5px;border-bottom:1px solid var(--brd)" onmousedown="_csPick(\''+sid+'\',\''+c.id+'\',\''+(c.name||'').replace(/'/g,'')+'\')"><b>'+c.name+'</b>'+(c.phone?' <span style="color:var(--t3);font-size:10px" dir="ltr">'+c.phone+'</span>':'')+'</div>'}).join('');
+list.innerHTML=html||(q?'<div style="padding:8px;color:var(--t3);font-size:11px">لا توجد نتائج</div>':'');
+list.style.display='block'}
+function _csPick(sid,cid,name){
+var sel=document.getElementById(sid);sel.value=cid;
+sel._csInp.value=name;
+sel._csList.style.display='none';
+sel.dispatchEvent(new Event('change'))}
+

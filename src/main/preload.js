@@ -149,6 +149,11 @@ contextBridge.exposeInMainWorld('proquote', {
     mergeAll: (payload) => ipcRenderer.invoke('dc:mergeAll', payload)
   },
 
+  // ---------- الماسح الضوئي ----------
+  scanner: {
+    acquire: (cfg) => ipcRenderer.invoke('scanner:acquire', cfg)
+  },
+
   onMenuNewQuote: (callback) => {
     const handler = () => callback();
     ipcRenderer.on('menu-new-quote', handler);

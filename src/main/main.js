@@ -705,12 +705,15 @@ ipcMain.handle('print:html', async (_evt, o) => {
       pageSize = { width: Math.max(353, Math.round(pw * 1000)), height: Math.max(353, Math.round(hmm * 1000)) };
     }
     // الطابعة: deviceName (أي اسم آخر يُتجاهل بصمت) + callback حتى ترد الطابعة فعلياً
+    // marginMode: 'none' للملصقات والبوليصة exact (القالب يضم حشواته)
+    // 'default' لمستندات A4 — هوامش Chromium الافتراضية تمتص الحد غير القابل للطباعة (السلوك القديم السليم)
+    const _mm = opts.marginMode || 'none';
     const printOpts = {
       deviceName: opts.printer || undefined,
       silent: opts.silent !== false,
       printBackground: true,
       landscape: !!opts.landscape,
-      margins: { marginType: 'none' }
+      margins: { marginType: (_mm === 'default') ? 'default' : 'none' }
     };
     if (opts.scaleFactor && opts.scaleFactor > 0) printOpts.scaleFactor = opts.scaleFactor;
     if (pageSize) printOpts.pageSize = pageSize;
@@ -734,6 +737,54 @@ ipcMain.handle('print:html', async (_evt, o) => {
 });
 // قنوات الفاتورة الإلكترونية v2 (منظومات متعددة + فحص اتصال + تقديم من الخلفية)
 // ===== المستندات: دمج كل ملفات المجلد (صور + PDF) في ملف PDF واحد =====
+
+// ===== الماسح الضوئي (Windows Image Acquisition عبر PowerShell) =====
+ipcMain.handle('scanner:acquire', async (_evt, cfg) => {
+  const c = cfg || {};
+  const outDir = c.outDir || require('os').tmpdir();
+  const dpi = parseInt(c.dpi) || 300;
+  const NL = '\n';
+  const psLines = [
+    '$ErrorActionPreference = "Stop"',
+    'try {',
+    '  $dm = New-Object -ComObject WIA.DeviceManager',
+    '  if ($dm.DeviceInfos.Count -eq 0) { Write-Output "NOSCANNER"; exit }',
+    '  $dev = $null',
+    '  foreach ($info in $dm.DeviceInfos()) { if ($info.Type -eq 1) { $dev = $info.Connect(); break } }',
+    '  if (-not $dev) { Write-Output "NOSCANNER"; exit }',
+    '  $itm = $dev.Items(1)',
+    '  $props = $itm.Properties',
+    '  try { $props.Item("Horizontal Resolution").set_Value(' + dpi + ') } catch {}',
+    '  try { $props.Item("Vertical Resolution").set_Value(' + dpi + ') } catch {}',
+    '  try { $props.Item("Current Intent").set_Value(' + (c.color === 'gray' ? 2 : 1) + ') } catch {}',
+    '  $imgs = $itm.Transfer()',
+    '  $i = 0',
+    '  foreach ($img in $imgs) {',
+    '    $i++',
+    '    $fp = require("fs").writeSync(0, "SCAN:" + require("path").join("' + outDir.replace(/\\/g, "\\\\") + '", "scan_" + [DateTime]::Now.ToString("yyyyMMdd_HHmmss") + "_" + $i + ".png"))',
+    '    $img.SaveFile($fp)',
+    '    Write-Output $fp',
+    '  }',
+    '} catch { Write-Output ("ERR:" + $_.Exception.Message) }'
+  ];
+  const ps = psLines.join(NL);
+  const { execFile } = require('child_process');
+  return new Promise((resolve) => {
+    const ps1 = path.join(require('os').tmpdir(), 'pq_scan.ps1');
+    fs.writeFileSync(ps1, ps, 'utf8');
+    execFile('powershell.exe', ['-ExecutionPolicy', 'Bypass', '-File', ps1], { timeout: 120000 }, (err, stdout) => {
+      try { fs.unlinkSync(ps1); } catch (_) {}
+      const lines = String(stdout || '').split(NL).map(l => l.trim()).filter(Boolean);
+      if (lines.some(l => l === 'NOSCANNER')) return resolve({ ok: false, error: 'لم يُكتشف ماسح ضوئي متصل — تأكد من توصيله وتثبيت تعريفه' });
+      const errLine = lines.find(l => l.startsWith('ERR:'));
+      if (errLine) return resolve({ ok: false, error: errLine.slice(4) });
+      const files = lines.filter(l => l.endsWith('.png') && fs.existsSync(l));
+      if (!files.length) return resolve({ ok: false, error: 'لم يُستلم ملف من الماسح' });
+      resolve({ ok: true, files });
+    });
+  });
+});
+
 ipcMain.handle('dc:mergeAll', async (_evt, payload) => {
   try {
     const files = (payload && payload.files || []).filter(x => x && x.data);

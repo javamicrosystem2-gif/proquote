@@ -1,0 +1,42 @@
+// ===== الماسح الضوئي =====
+function _scannerCfg(){try{return ls().scannerCfg||{dpi:300,color:'color',autoPrint:'no'}}catch(e){return {dpi:300,color:'color',autoPrint:'no'}}}
+function saveScannerCfg(){
+const s=ls();s.scannerCfg={dpi:document.getElementById('scDpi').value,color:document.getElementById('scColor').value,autoPrint:document.getElementById('scAutoPrint').value};
+sv(K.s,s);cm('mScannerCfg');toast('حُفظت إعدادات الماسح ✓','ok')}
+function openScannerCfg(){
+const c=_scannerCfg();
+document.getElementById('scDpi').value=c.dpi;
+document.getElementById('scColor').value=c.color;
+document.getElementById('scAutoPrint').value=c.autoPrint||'no';
+om('mScannerCfg')}
+async function scannerAcquire(){
+if(!window.proquote||!window.proquote.scanner){toast('الماسح متاح في نسخة الكمبيوتر فقط','er');return}
+toast('جارٍ المسح الضوئي… قد يستغرق لحظات','in');
+try{
+const cfg=_scannerCfg();
+const r=await window.proquote.scanner.acquire(cfg);
+if(!r.ok){toast(r.error,'er');return}
+toast('تم المسح: '+r.files.length+' صفحة — جارٍ الحفظ…','ok');
+// حفظ كل صفحة كمستند
+var curFolder=null;
+var crumb=document.getElementById('docsCrumb');
+var dc=ld(K.dc)||[];
+// المجلد الحالي إن كنا بداخله
+var fld=dc.find(function(d){return d.folder&&(d.files||[]).length>=0});
+// لا نعرف المجلد الحالي — حفظ بمستوى الجذر (العميل يرتب لاحقاً)
+var saved=0;
+r.files.forEach(function(fp,i){
+var b64='data:image/png;base64,'+fs.readFileSync(fp).toString('base64');
+var docs2=ld(K.dc)||[];
+docs2.push({id:gid(),title:'مسح ضوئي '+(i+1)+' — '+new Date().toLocaleDateString('en-GB'),name:'scan_'+Date.now()+'_'+i+'.png',type:'image/png',size:fs.readFileSync(fp).length,note:'',folder:false,data:b64,at:Date.now()});
+sv(K.dc,docs2);saved++;
+});
+toast('حُفظت '+saved+' مستند ممسوح ✓','ok');
+try{rDcL()}catch(e){}
+if(cfg.autoPrint==='yes'){
+toast('جارٍ طباعة المستند الممسوح…','in');
+var last=ld(K.dc).slice(-1)[0];
+if(last&&last.data)pqPrint({ctx:'docs',body:'<img src="'+last.data+'" style="max-width:100%;max-height:96vh;object-fit:contain">',pageWmm:210,pageHmm:297,marginMode:'default'});
+}
+}catch(e){toast('تعذر المسح: '+e.message,'er')}}
+
