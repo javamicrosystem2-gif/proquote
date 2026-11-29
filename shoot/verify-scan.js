@@ -42,16 +42,28 @@ async function run() {
   }
 
   // محاكاة مسح كاملة عبر المسار الحقيقي (PQ_SCAN_MOCK=1): الجسر ← IPC ← المعالج ← الحفظ
+  // السيناريو: ملف A ← فتحه ← مسح (يُحفظ داخله) ← مسح آخر (ترقيم متتابع) ← خروج ومسح بالجذر
   try {
     const t = await js(`(function(){
 var msgs=[];
 var _t0=window.toast;window.toast=function(m,k){msgs.push((k||'')+'|'+m);try{if(_t0)_t0(m,k)}catch(e){}};
+var docs=ld(K.dc)||[];
+docs.push({id:'fldA',name:'A',folder:true,parentId:null,files:[],at:1});
+sv(K.dc,docs);
+dcOpenFolder('fldA');
+return scannerAcquire().then(function(){
+return scannerAcquire();
+}).then(function(){
+var inA=((ld(K.dc)||[]).find(function(d){return d.id==='fldA'}).files||[]);
+var a1=inA.some(function(x){return x.title==='مسح ضوئي 1'&&x.data&&x.data.indexOf('data:image/png;base64,')===0});
+var a2=inA.some(function(x){return x.title==='مسح ضوئي 2'});
+dcGoRoot();
 return scannerAcquire().then(function(){
 window.toast=_t0;
-var docs=ld(K.dc)||[];
-var scans=docs.filter(function(d){return (d.title||'').indexOf('مسح ضوئي')===0});
-var last=scans[scans.length-1];
-return JSON.stringify({count:scans.length,lastDataIsPng:!!(last&&last.data&&last.data.indexOf('data:image/png;base64,')===0),title:last?last.title:'',size:last?last.size:0,msgs:msgs.slice(0,4)});
+var root=(ld(K.dc)||[]).filter(function(x){return !x.folder});
+var r1=root.some(function(x){return x.title==='مسح ضوئي 1'&&x.data&&x.data.indexOf('data:image/png;base64,')===0});
+return JSON.stringify({inA:inA.length,t1:a1,t2:a2,rootScans:root.length,r1:r1,curFolderRestored:dcCurFolder===null,msgs:msgs.slice(0,2)});
+});
 }).catch(function(e){window.toast=_t0;return 'REJ:'+e.message});
 })()`);
     log('SCAN-e2e: ' + t);

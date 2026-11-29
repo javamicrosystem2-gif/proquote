@@ -2355,21 +2355,30 @@ function saveScannerCfg(){const s2=ls();s2.scannerCfg={dpi:document.getElementBy
 function openScannerCfg(){const c2=_scannerCfg();document.getElementById('scDpi').value=c2.dpi;document.getElementById('scColor').value=c2.color;document.getElementById('scAutoPrint').value=c2.autoPrint||'no';om('mScannerCfg')}
 async function scannerAcquire(){
 if(!window.proquote||!window.proquote.scanner){toast('الماسح متاح في نسخة الكمبيوتر فقط','er');return}
-toast('جارٍ المسح الضوئي…','in');
+// الحفظ داخل الملف المفتوح حالياً (إن كنت متواجداً بداخله) — وإلا في المستندات الرئيسية
+const _curF=dcCurFolder?((ld(K.dc)||[]).find(function(d){return d.id===dcCurFolder&&d.folder})||null):null;
+if(dcCurFolder&&!_curF)toast('الملف المفتوح لم يعد موجوداً — سيُحفظ المسح في المستندات الرئيسية','in');
+const _destName=_curF?(_curF.name||'الملف'):'المستندات الرئيسية';
+toast('جارٍ المسح الضوئي… (سيُحفظ داخل: '+_destName+')','in');
 try{
 const cfg2=_scannerCfg();
 const r=await window.proquote.scanner.acquire(cfg2);
 if(!r.ok){toast(r.error,'er');return}
-toast('تم المسح: '+r.files.length+' صفحة — جارٍ الحفظ…','ok');
-var saved=0;
+toast('تم المسح: '+r.files.length+' صفحة — جارٍ الحفظ داخل «'+_destName+'»…','ok');
+var saved=0,_lastDoc=null;
+// ترقيم متتابع حسب محتوى الوجهة (لا تكرار أسماء «مسح ضوئي 1» داخل نفس الملف)
+var _base=_curF?((_curF.files||[]).length):((ld(K.dc)||[]).filter(function(x){return !x.folder}).length);
 // r.files الآن مصفوفة base64 تُقرأ في العملية الرئيسية (الواجهة بلا Node — contextIsolation)
 r.files.forEach(function(b64,i){
 var docs2=ld(K.dc)||[];
-docs2.push({id:gid(),title:'مسح ضوئي '+(i+1),name:'scan_'+Date.now()+'_'+i+'.png',type:'image/png',size:Math.round((b64||'').length*0.75),note:'',folder:false,data:'data:image/png;base64,'+b64,at:Date.now()});
-sv(K.dc,docs2);saved++;
+var docObj={id:gid(),title:'مسح ضوئي '+(_base+i+1),name:'scan_'+Date.now()+'_'+i+'.png',type:'image/png',size:Math.round((b64||'').length*0.75),note:'',data:'data:image/png;base64,'+b64,at:Date.now()};
+if(_curF){var f2=docs2.find(function(d){return d.id===_curF.id});if(f2){f2.files=f2.files||[];f2.files.push(docObj)}else{docObj.folder=false;docs2.push(docObj)}}
+else{docObj.folder=false;docs2.push(docObj)}
+sv(K.dc,docs2);saved++;_lastDoc=docObj;
 });
-toast('حُفظت '+saved+' مستند ممسوح ✓','ok');try{rDcL()}catch(e){}
-if(cfg2.autoPrint==='yes'){toast('جارٍ الطباعة…','in');var last=ld(K.dc).slice(-1)[0];if(last&&last.data)pqPrint({ctx:'docs',body:'<img src="'+last.data+'" style="max-width:100%">',pageWmm:210,pageHmm:297,marginMode:'default'})}
+toast('حُفظت '+saved+' صفحة داخل «'+_destName+'» ✓','ok');try{rDcL()}catch(e){}
+try{cntBadge()}catch(e){}
+if(cfg2.autoPrint==='yes'&&_lastDoc&&_lastDoc.data){toast('جارٍ الطباعة…','in');pqPrint({ctx:'docs',body:'<img src="'+_lastDoc.data+'" style="max-width:100%">',pageWmm:210,pageHmm:297,marginMode:'default'})}
 }catch(e){toast('تعذر المسح: '+e.message,'er')}}
 
 // ===== قائمة منسدلة ببحث مدمج — أداة البحث أول سطر بالقائمة عند الانسدال (بدل صندوق البحث العلوي) =====
