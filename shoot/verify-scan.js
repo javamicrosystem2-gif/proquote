@@ -1,9 +1,10 @@
 // فحص سريع: نافذة إعدادات الماسح — npx electron shoot/verify-scan.js
 'use strict';
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { acquireScanner } = require('../src/main/scanner');
 
 const RESULT = 'C:/Users/java/AppData/Local/Temp/pq-verify-scan.txt';
 function W(s) { try { fs.writeFileSync(RESULT, s, 'utf8'); } catch (_) {} }
@@ -40,9 +41,29 @@ async function run() {
     log('SCAN-' + nm + ': ' + r);
   }
 
+  // محاكاة مسح كاملة عبر المسار الحقيقي (PQ_SCAN_MOCK=1): الجسر ← IPC ← المعالج ← الحفظ
+  try {
+    const t = await js(`(function(){
+var msgs=[];
+var _t0=window.toast;window.toast=function(m,k){msgs.push((k||'')+'|'+m);try{if(_t0)_t0(m,k)}catch(e){}};
+return scannerAcquire().then(function(){
+window.toast=_t0;
+var docs=ld(K.dc)||[];
+var scans=docs.filter(function(d){return (d.title||'').indexOf('مسح ضوئي')===0});
+var last=scans[scans.length-1];
+return JSON.stringify({count:scans.length,lastDataIsPng:!!(last&&last.data&&last.data.indexOf('data:image/png;base64,')===0),title:last?last.title:'',size:last?last.size:0,msgs:msgs.slice(0,4)});
+}).catch(function(e){window.toast=_t0;return 'REJ:'+e.message});
+})()`);
+    log('SCAN-e2e: ' + t);
+  } catch (e) { log('SCAN-e2e ERR: ' + e.message); }
+
   W(out.join('\n'));
   app.exit(0);
 }
 
-app.whenReady().then(() => { isolate(); run(); });
+app.whenReady().then(() => {
+  process.env.PQ_SCAN_MOCK = '1';
+  ipcMain.handle('scanner:acquire', (_e, cfg) => acquireScanner(cfg));
+  isolate(); run();
+});
 process.on('unhandledRejection', (e) => { W('UNHANDLED: ' + (e && e.message)); app.exit(1); });

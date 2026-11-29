@@ -2362,10 +2362,10 @@ const r=await window.proquote.scanner.acquire(cfg2);
 if(!r.ok){toast(r.error,'er');return}
 toast('تم المسح: '+r.files.length+' صفحة — جارٍ الحفظ…','ok');
 var saved=0;
-r.files.forEach(function(fp,i){
-var b64='data:image/png;base64,'+require('fs').readFileSync(fp).toString('base64');
+// r.files الآن مصفوفة base64 تُقرأ في العملية الرئيسية (الواجهة بلا Node — contextIsolation)
+r.files.forEach(function(b64,i){
 var docs2=ld(K.dc)||[];
-docs2.push({id:gid(),title:'مسح ضوئي '+(i+1),name:'scan_'+Date.now()+'_'+i+'.png',type:'image/png',size:require('fs').readFileSync(fp).length,note:'',folder:false,data:b64,at:Date.now()});
+docs2.push({id:gid(),title:'مسح ضوئي '+(i+1),name:'scan_'+Date.now()+'_'+i+'.png',type:'image/png',size:Math.round((b64||'').length*0.75),note:'',folder:false,data:'data:image/png;base64,'+b64,at:Date.now()});
 sv(K.dc,docs2);saved++;
 });
 toast('حُفظت '+saved+' مستند ممسوح ✓','ok');try{rDcL()}catch(e){}
