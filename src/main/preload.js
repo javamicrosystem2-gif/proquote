@@ -141,7 +141,8 @@ contextBridge.exposeInMainWorld('proquote', {
   // ---------- الطابعات: قائمة النظام + طباعة صامتة على طابعة محفوظة لكل قسم ----------
   printers: {
     list: () => ipcRenderer.invoke('print:getPrinters'),
-    printHtml: (o) => ipcRenderer.invoke('print:html', o)
+    printHtml: (o) => ipcRenderer.invoke('print:html', o),
+    snapshot: (o) => ipcRenderer.invoke('print:snapshot', o)
   },
 
   // ---------- المستندات: دمج ملفات المجلد في PDF واحد ----------

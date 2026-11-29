@@ -664,6 +664,8 @@ ipcMain.handle('license:sectionAllowed', (_evt, sec) => license.sectionAllowed(s
 
 // ===== ذاكرة الطابعات: طباعة صامتة على طابعة محددة لكل قسم =====
 // سرد طابعات النظام (نافذة مخفية مؤقتة)
+ipcMain.handle('print:snapshot', async (_evt, o) => require('./snapshot').snapshotCapture(o || {}));
+
 ipcMain.handle('print:getPrinters', async () => {
   try {
     const w = new BrowserWindow({ show: false, webPreferences: { sandbox: false } });
