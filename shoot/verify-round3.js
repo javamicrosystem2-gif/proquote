@@ -58,17 +58,20 @@ async function run() {
   R('دفعة مستلمة: عند تحديد أمر التوريد يظهر سجل الدفعات — العدد 3 وتاريخ كل دفعة', o.shown && o.cnt === '3' && o.rows.length === 3 && o.rows[0][1] === '05/11/2026' && o.rows[1][1] === '18/11/2026' && o.rows[2][1] === '01/12/2026' && o.paid === 2250, r.slice(0, 420));
   await shot('pq-r3-sorecv-ledger.png');
 
-  // كشف حساب فوق النافذة
-  r = await js(`(function(){try{soRecvStmt();var st=document.getElementById('mSoStmt'),pr=document.getElementById('mSoRecvPay');
-    return JSON.stringify({stmtShown:st.classList.contains('show'),stmtZ:parseInt(getComputedStyle(st).zIndex),payZ:parseInt(getComputedStyle(pr).zIndex),title:document.getElementById('soStmtTitle').textContent,rows:document.querySelectorAll('#soStmtTb tr').length})}catch(e){return 'THROW:'+e.message}})()`);
+  // كشف حساب = معاينة احترافية (نفس آلية مدفوعات خارجية) فوق النافذة
+  r = await js(`(function(){try{soRecvStmt();var pv=document.getElementById('mP'),pr=document.getElementById('mSoRecvPay');var q=document.querySelector('#pvC #qPA');
+    return JSON.stringify({pvShown:pv.classList.contains('show'),pvZ:parseInt(getComputedStyle(pv).zIndex),payZ:parseInt(getComputedStyle(pr).zIndex),kind:_pvCurDoc&&_pvCurDoc.kind,hasTitle:!!q&&q.innerHTML.indexOf('كشف حساب أمر توريد')>=0,hasClient:!!q&&q.innerHTML.indexOf('شركة الرواد')>=0,rows:document.querySelectorAll('#pvC tbody tr').length,toolbar:!!document.getElementById('shareWA')&&getComputedStyle(document.getElementById('shareWA')).display!=='none'})}catch(e){return 'THROW:'+e.message}})()`);
   o = JSON.parse(r);
-  R('كشف حساب: نافذة الكشف تُفتح فوق نافذة الدفعة بكل دفعات الأمر', o.stmtShown && o.stmtZ > o.payZ && o.rows === 3, r);
-  r = await js(`(function(){try{cm('mSoStmt');var saved=window.pqPrint;window.__pq=[];window.pqPrint=function(x){window.__pq.push(x);return Promise.resolve()};var s2=window.open;window.__opened=null;window.open=function(u){window.__opened=u;return null};
-    soRecvStmtPrint();var wa=soRecvStmtWA();window.pqPrint=saved;window.open=s2;
-    var d=JSON.stringify(window.__pq[0]||{}).slice(0,200);
-    return JSON.stringify({printCtx:window.__pq[0]&&window.__pq[0].ctx,printHasBody:!!(window.__pq[0]&&window.__pq[0].body&&window.__pq[0].body.indexOf('شركة الرواد')>=0),waUrl:(window.__opened||'').indexOf('wa.me')>=0,waHasCount:(window.__opened||'').indexOf(encodeURIComponent('3'))>=0})}catch(e){return 'THROW:'+e.message}})()`);
+  R('كشف حساب: معاينة احترافية بأدوات المشاركة تُفتح فوق نافذة الدفعة بكل دفعات الأمر', o.pvShown && o.pvZ > o.payZ && o.kind === 'sostmt' && o.hasTitle && o.hasClient && o.rows === 3, r);
+  await shot('pq-r3-sorecv-stmt.png');
+  r = await js(`(async function(){try{cm('mP');var saved=window.pqPrint,sd=window.dlPDF,s2=window.open;window.__pq=[];window.pqPrint=function(x){window.__pq.push(x);return Promise.resolve()};window.dlPDF=function(){return Promise.resolve()};window.__opened=null;window.open=function(u){window.__opened=u;return null};
+    soRecvStmtPrint();await new Promise(function(r){setTimeout(r,750)});
+    var printed=window.__pq[0]&&window.__pq[0].ctx,hasBody=!!(window.__pq[0]&&window.__pq[0].body&&window.__pq[0].body.indexOf('شركة الرواد')>=0);
+    soRecvStmtWA();await new Promise(function(r){setTimeout(r,1100)});
+    window.pqPrint=saved;window.dlPDF=sd;window.open=s2;cm('mP');
+    return JSON.stringify({printCtx:printed,printHasBody:hasBody,waUrl:(window.__opened||'').indexOf('wa.me')>=0,waText:decodeURIComponent((window.__opened||'').split('text=')[1]||'').slice(0,90)})}catch(e){return 'THROW:'+e.message}})()`);
   o = JSON.parse(r);
-  R('كشف حساب: طباعة الكشف وإرسال واتساب من داخل النافذة', o.printCtx === 'a4' && o.printHasBody && o.waUrl, r);
+  R('كشف حساب: «طباعة الكشف» و«واتساب» ينفّذان أداة المعاينة مباشرة', o.printCtx === 'a4' && o.printHasBody && o.waUrl && /كشف حساب أمر توريد/.test(o.waText), r);
 
   // تعديل دفعة
   r = await js(`(function(){try{soRecvEdit(1);var a0=document.getElementById('soRecvAmount').value,t0=document.getElementById('mSoRecvPayTitle').textContent;

@@ -447,13 +447,6 @@ body[data-share-size="lg"] .btn-w.btn-sm i,body[data-share-size="lg"] .md-h .btn
 <div class="topbar"><div><h2 data-i18n="page.payments.title">مدفوعات خارجية</h2><p>تسجيل المدفوعات المدفوعة والمرسلة والخارجة لأشخاص أو جهة</p></div><div style="display:flex;gap:7px;flex-wrap:wrap"><div class="sbx"><i class="fas fa-search"></i><input class="fi" style="width:190px" placeholder="بحث..." id="sPay" oninput="rPayL()"></div><select class="fi" id="sPaySt" style="width:120px" onchange="rPayL()"><option value="">كل الحالات</option><option value="ongoing">مستمر</option><option value="settled">خالص</option></select><button class="btn btn-s btn-sm" id="payGroupBtn" onclick="togglePayGroup()"><i class="fas fa-layer-group"></i>تجميع حسب الجهة</button><button class="btn btn-p" onclick="openPay()"><i class="fas fa-plus"></i>دفعة جديدة</button></div></div>
 <div style="padding:20px 24px" class="fi-in"><div id="payView"></div></div></div>
 
-<!-- مودال كشف حساب — دفعات مستلمة (جهة / أمر توريد) -->
-<div class="mo" id="mSoStmt"><div class="md md-m"><div class="md-h"><h3><i class="fas fa-file-invoice-dollar" style="color:var(--acc);margin-left:5px"></i><span id="soStmtTitle">كشف حساب</span></h3><button class="md-x" onclick="cm('mSoStmt')"><i class="fas fa-times"></i></button></div><div class="md-b">
-<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-bottom:10px" id="soStmtSum"></div>
-<div style="background:var(--bg3);border:1px solid var(--brd);border-radius:10px;max-height:330px;overflow:auto"><table class="dt"><thead><tr><th>#</th><th>التاريخ</th><th>أمر التوريد</th><th>طريقة الدفع</th><th>المبلغ المستلم</th><th>ملاحظة</th></tr></thead><tbody id="soStmtTb"></tbody></table></div>
-<div id="soStmtPrintArea" style="display:none"></div>
-</div><div class="md-f"><button class="btn btn-p" onclick="soStmtPrint()"><i class="fas fa-print"></i>طباعة الكشف</button><button class="btn btn-w" onclick="soStmtWA()"><i class="fab fa-whatsapp"></i>إرسال واتساب</button><button class="btn btn-s" onclick="cm('mSoStmt')">إغلاق</button></div></div></div>
-
 <!-- مودال إضافة دفعة مستلمة (ربط بأمر توريد) -->
 <div class="mo" id="mSoRecvPay"><div class="md md-m"><div class="md-h"><h3><i class="fas fa-arrow-down" style="color:#25d366;margin-left:5px"></i><span id="mSoRecvPayTitle">دفعة مستلمة — أمر توريد</span></h3><button class="md-x" onclick="cm('mSoRecvPay')"><i class="fas fa-times"></i></button></div><div class="md-b">
 <div class="fg" style="margin-bottom:10px"><label class="fl">ربط بأمر توريد</label><select class="fi" id="soRecvSo" onchange="soRecvOnSo()"></select></div>
@@ -2530,7 +2523,7 @@ try{var r=d.wrap.getBoundingClientRect();var ph=Math.min(264,d.list.scrollHeight
 if(r.bottom+ph+14>window.innerHeight){d.panel.style.top='auto';d.panel.style.bottom='calc(100% + 4px)'}}catch(e){}
 d.panel.style.display='block';d.open=true;setTimeout(function(){try{d.inp.focus()}catch(e){}},30)}
 else{d.panel.style.display='none';d.open=false;_ddSyncBtn(sel)}}
-function _ddInit(sid,type){
+function _ddInit(sid,type,ph){
 var sel=document.getElementById(sid);if(!sel||sel._dd)return;_ddCss();_ddInstallGlobal();
 sel.style.display='none';
 var wrap=document.createElement('div');wrap.style.cssText='position:relative';
@@ -2547,7 +2540,7 @@ sel._dd={wrap:wrap,btn:btn,panel:panel,inp:inp,list:list,type:(type==='src'?'src
 var nat=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
 try{Object.defineProperty(sel,'value',{get:function(){return nat.get.call(sel)},set:function(v){nat.set.call(sel,v);_ddSyncBtn(sel)},configurable:true})}catch(e){}
 try{var mo=new MutationObserver(function(){_ddSyncBtn(sel)});mo.observe(sel,{childList:true})}catch(e){}
-if(type==='src')inp.placeholder='🔍 ابحث برقم الأمر / العميل...';
+if(ph)inp.placeholder=ph;else if(type==='src')inp.placeholder='🔍 ابحث برقم الأمر / العميل...';
 btn.addEventListener('mousedown',function(e){e.preventDefault();_ddToggle(sel)});
 inp.addEventListener('input',function(){_ddFill(sel,this.value)});
 inp.addEventListener('keydown',function(e){var its=d.list.querySelectorAll('.dd-item');if(!its.length)return;
@@ -2560,12 +2553,14 @@ var v=it.getAttribute('data-v');try{nat.set.call(sel,v)}catch(_){sel.value=v}_dd
 try{sel.dispatchEvent(new Event('change'))}catch(_){}})}
 // توافق الأسماء القديمة
 function _csInit(sid){_ddInit(sid,'client')}
-function _soInit(sid){_ddInit(sid,'src')}
+function _soInit(sid,ph){_ddInit(sid,'src',ph)}
 function _csPick(sid,cid,name){var sel=document.getElementById(sid);if(!sel)return;sel.value=cid;try{sel.dispatchEvent(new Event('change'))}catch(e){}}
 function _soPick(sid,vid){var sel=document.getElementById(sid);if(!sel)return;sel.value=vid;try{sel.dispatchEvent(new Event('change'))}catch(e){}}
 function _soInitAll(){
 // ربط بأمر توريد في كافة الأقسام (يقرأ خيارات القائمة الحالية — يدعم أوامر التوريد وعروض الأسعار)
-['wbso','shpsrc','soRecvSo','finPaySupply'].forEach(function(sid){try{_soInit(sid)}catch(e){}});
+['wbso','shpsrc','soRecvSo','finPaySupply','rcptso'].forEach(function(sid){try{_soInit(sid)}catch(e){}});
+// الجهة (عميل مسجل) بدفعات مستلمة — قيمها أسماء الجهات فيُبحث في خيارات القائمة نفسها
+try{_soInit('sorecvClient','ابحث عن جهة…')}catch(e){}
 // بحث العميل في المدفوعات الخارجية والمستحقات
 ['finPayClient','recClient'].forEach(function(sid){try{_csInit(sid)}catch(e){}})}
 function _csInitAll(){['qcl','tfcl','rccl','sacl','socl','tdcl','aucl','iocl','mfgcl','shpcl','wbcl','eicl'].forEach(function(sid){try{_csInit(sid)}catch(e){}})}
@@ -2732,6 +2727,7 @@ function _getPvDocInfo(){
 if(pvId){const q=ld(K.q).find(x=>x.id===pvId);if(!q)return null;const s=ls();return{label:'عرض سعر',number:q.number,clientName:q.clientName,phone:q.clientPhone,subject:q.subject,dateV:q.date,total:q.total,cu:CU[q.currency||s.currency]?.s||'ر.س'}}
 if(!_pvCurDoc)return null;const kind=_pvCurDoc.kind,id=_pvCurDoc.id;
 if(kind==='iostmt'){const _w=_pvCurDoc.wo||{};return{label:'كشف مدخلات أمر تشغيل',number:_w.number||'',clientName:_w.clientName||'',phone:'',subject:'',dateV:new Date().toISOString().split('T')[0],total:woReceived(_w.id),cu:CU[ls().currency]?.s||'ر.س'}}
+if(kind==='sostmt'){return{label:_pvCurDoc.label,number:_pvCurDoc.number,clientName:_pvCurDoc.clientName,phone:_pvCurDoc.phone||'',subject:(_pvCurDoc.count||0)+' دفعة',dateV:new Date().toISOString().split('T')[0],total:_pvCurDoc.total,cu:CU[ls().currency]?.s||'ر.س'}}
 if(kind==='finst'){const _fcl=ld(K.c).find(cc=>(cc.name||'')===_pvCurDoc.entity);return{label:_pvCurDoc.isPayment?'كشف مدفوعات':'كشف مستحقات',number:_pvCurDoc.entity,clientName:_pvCurDoc.entity,phone:_fcl?_fcl.phone:'',subject:'',dateV:new Date().toISOString().split('T')[0],total:_pvCurDoc.total,cu:CU[ls().currency]?.s||'ر.س'}}
 if(kind==='tech'){const d=ld(K.tf).find(x=>x.id===id);if(!d)return null;return{label:'عرض فني',number:d.number,clientName:d.clientName,phone:d.clientPhone,subject:d.subject,dateV:d.date}}
 if(kind==='receiptlist'){const d=ld(K.rc).find(x=>x.id===id);if(!d)return null;return{label:'إذن استلام',number:d.number,clientName:d.clientName,phone:d.clientPhone,subject:d.subject,dateV:d.date,total:d.showPrice===true?(d.subtotal||0):null,cu:CU[ls().currency]?.s||'ر.س'}}
@@ -3649,8 +3645,9 @@ try{rSoRecvL()}catch(e){}try{rSoL()}catch(e){}toast('حُذفت الدفعة ا�
 om('mCo')}
 // كشف حساب الأمر: عرض / طباعة مباشرة / واتساب (نفس محرك كشف الدفعات المستلمة)
 function soRecvStmt(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}openSoOrderStmt(id)}
-function soRecvStmtPrint(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}const data=_soBuildOrderStmt(id);if(!data){toast('لا توجد بيانات','er');return}_soStmtData=data;soStmtPrint()}
-function soRecvStmtWA(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}const data=_soBuildOrderStmt(id);if(!data){toast('لا توجد بيانات','er');return}_soStmtData=data;soStmtWA()}
+// «طباعة الكشف» و«واتساب»: يفتحان المعاينة الاحترافية ثم ينفّذان الأداة مباشرة
+function soRecvStmtPrint(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}openSoOrderStmt(id);setTimeout(function(){prQ()},450)}
+function soRecvStmtWA(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}openSoOrderStmt(id);setTimeout(function(){shareWA()},450)}
 // إيصال استلام لهذه الدفعة: يفتح نموذج الإيصال معبأً (الأمر + المبلغ + الدفعة) فوق النافذة الحالية
 function soRecvRcpt(idx){const id=document.getElementById('soRecvSo').value;const d=ld(K.so).find(function(x){return x.id===id});if(!d||!(d.payments||[])[idx])return;const p=d.payments[idx];
 openRcpt();document.getElementById('rcptso').value=id;onRcptSo();_rcptFillPay(id,p);document.getElementById('rcpttitle').value='إيصال استلام دفعة — '+d.number}
@@ -3697,7 +3694,6 @@ tb.innerHTML=fl.map(function(x){
 const m=FIN_METH[x.pay.method]||x.pay.method||'—';
 return '<tr><td style="color:var(--t3);font-size:11.5px">'+((x.pay.date&&fmtD(x.pay.date))||'—')+'</td><td style="font-weight:700;color:#a855f7">'+x.soNumber+'</td><td style="font-weight:600">'+(x.clientName||'—')+'</td><td style="font-size:11.5px">'+m+'</td><td style="font-weight:800;color:#25d366">'+fmtN(x.pay.amount||0)+' '+cu2+'</td><td style="font-size:11px;color:var(--t3)">'+(x.pay.note||'—')+'</td><td style="text-align:center"><button class="btn btn-d btn-xs" style="padding:2px 6px" title="حذف الدفعة" onclick="delSoRecvPay(\''+x.soId+'\','+x.payIndex+')"><i class="fas fa-trash" style="font-size:9px"></i></button></td></tr>'}).join('')}
 // ===== كشف حساب: دفعات مستلمة لجهة أو لأمر توريد =====
-var _soStmtData=null;
 function _soRecvClientFilter(){return (document.getElementById('sorecvClient')?.value||'')}
 function _soRecvPopulateClients(){
 const sel=document.getElementById('sorecvClient');if(!sel)return;
@@ -3717,53 +3713,47 @@ ordersValue+=(d.totalAmount||0);
 });
 rows.sort(function(a,b){return (new Date(a.date)||0)-(new Date(b.date)||0)});
 const remaining=Math.max(0,ordersValue-total);
-return {title:'كشف دفعات مستلمة — '+clientName,subtitle:mine.length+' أمر توريد',rows:rows,sum:{count:rows.length,total:total,ordersValue:ordersValue,remaining:remaining}}}
+return {title:'كشف دفعات مستلمة — '+clientName,subtitle:mine.length+' أمر توريد',rows:rows,sum:{count:rows.length,total:total,ordersValue:ordersValue,remaining:remaining},mode:'client',number:'',clientName:clientName,phone:((ld(K.c).find(function(c){return (c.name||'')===clientName}))||{}).phone||''}}
 function _soBuildOrderStmt(soId){
 const d=ld(K.so).find(function(x){return x.id===soId});if(!d)return null;
 const rows=(d.payments||[]).map(function(p,i){return {date:p.date||'',so:d.number||'',method:p.method||'',amount:p.amount||0,note:p.note||'',at:p.at||0}});
 rows.sort(function(a,b){return (new Date(a.date)||0)-(new Date(b.date)||0)});
 const total=rows.reduce(function(a,r){return a+r.amount},0);
 const ordersValue=d.totalAmount||0;
-return {title:'كشف حساب أمر توريد — '+d.number,subtitle:d.clientName||'',rows:rows,sum:{count:rows.length,total:total,ordersValue:ordersValue,remaining:Math.max(0,ordersValue-total)}}}
-function _soStmtOpen(data){
-_soStmtData=data;
-document.getElementById('soStmtTitle').textContent=data.title;
-const cu=((CU[ls().currency]||{}).s)||'ر.س';
-document.getElementById('soStmtSum').innerHTML='<div style="background:var(--bg2);border:1px solid var(--brd);border-radius:10px;padding:8px 12px;text-align:center"><div style="font-size:9.5px;color:var(--t3)">عدد الدفعات</div><div style="font-size:15px;font-weight:800;color:var(--acc)">'+data.sum.count+'</div></div><div style="background:var(--bg2);border:1px solid var(--brd);border-radius:10px;padding:8px 12px;text-align:center"><div style="font-size:9.5px;color:var(--t3)">إجمالي المستلم</div><div style="font-size:15px;font-weight:800;color:#25d366">'+fmtN(data.sum.total)+' '+cu+'</div></div><div style="background:var(--bg2);border:1px solid var(--brd);border-radius:10px;padding:8px 12px;text-align:center"><div style="font-size:9.5px;color:var(--t3)">إجمالي الأوامر</div><div style="font-size:15px;font-weight:800">'+fmtN(data.sum.ordersValue)+' '+cu+'</div></div><div style="background:var(--bg2);border:1px solid var(--brd);border-radius:10px;padding:8px 12px;text-align:center"><div style="font-size:9.5px;color:var(--t3)">المتبقي</div><div style="font-size:15px;font-weight:800;color:'+(data.sum.remaining>0?'var(--red)':'#25d366')+'">'+fmtN(data.sum.remaining)+' '+cu+'</div></div>';
-document.getElementById('soStmtTb').innerHTML=data.rows.length?data.rows.map(function(r,i){return '<tr><td style="text-align:center;color:var(--t3)">'+(i+1)+'</td><td style="font-size:11.5px;color:var(--t3)">'+((r.date&&fmtD(r.date))||'—')+'</td><td style="font-weight:700;color:#a855f7">'+(r.so||'—')+'</td><td style="font-size:11.5px">'+(FIN_METH[r.method]||r.method||'—')+'</td><td style="font-weight:800;color:#25d366">'+fmtN(r.amount)+' '+cu+'</td><td style="font-size:11px;color:var(--t3)">'+(r.note||'—')+'</td></tr>'}).join(''):'<tr><td colspan="6" style="text-align:center;padding:16px;color:var(--t3)">لا توجد دفعات مستلمة</td></tr>';
-om('mSoStmt')}
+return {title:'كشف حساب أمر توريد — '+d.number,subtitle:d.clientName||'',rows:rows,sum:{count:rows.length,total:total,ordersValue:ordersValue,remaining:Math.max(0,ordersValue-total)},mode:'order',number:d.number,clientName:d.clientName||'',phone:d.clientPhone||''}}
+// كشف دفعات مستلمة (جهة / أمر توريد): معاينة احترافية بنفس آلية كشف «مدفوعات خارجية» —
+// مستند بهيدر الشركة وقالبها + كل أدوات المعاينة (طباعة / PDF / واتساب / تليجرام)
+function _soStmtView(data){
+if(!data||!data.rows)return;
+pvId=null;
+const s=ls(),tk=s.template||'classic',t=TP[tk],hf=s.headingFont||'Tajawal',bf=s.bodyFont||'Tajawal',hs=s.headingSize||22,bs=s.bodySize||13;
+const dk=!!t.dk,txC=dk?'#ffffff':t.txC,txL=dk?'rgba(255,255,255,.7)':t.txL,txM=dk?'rgba(255,255,255,.5)':t.txM;
+const hdr=buildCompanyHeader(t,s,hf,bf,hs,bs,txC,txL,txM);const cu=CU[s.currency]?.s||'ر.س';const today=new Date().toISOString().split('T')[0];
+const isOrder=(data.mode==='order');const sum=data.sum||{count:0,total:0,ordersValue:0,remaining:0};const left=(sum.remaining||0)>0;
+const th=(x,ta)=>`<th style="background:${t.thBg};padding:6px 8px;font-size:10px;font-weight:700;text-align:${ta};border-bottom:2px solid ${t.thBd}">${x}</th>`;
+const rows=data.rows.map((r,i)=>`<tr style="background:${i%2?t.bgA:'transparent'}"><td style="padding:6px 8px;font-size:${bs-1}px;text-align:center;color:${t.txM}">${i+1}</td><td style="padding:6px 8px;font-size:${bs-1}px;white-space:nowrap">${r.date?fmtD(r.date):'—'}</td><td style="padding:6px 8px;font-size:${bs-1}px;color:${txL}">${r.so||'—'}</td><td style="padding:6px 8px;font-size:${bs-1}px;color:${txL}">${FIN_METH[r.method]||'—'}</td><td style="padding:6px 8px;font-size:${bs-1}px;text-align:left;font-weight:700;color:#25d366">${fmtN(r.amount||0)} ${cu}</td><td style="padding:6px 8px;font-size:${bs-2}px;color:${txL}">${r.note||'—'}</td></tr>`).join('');
+const line=(lbl,val,extra)=>`<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:${bs}px;${extra||''}"><span>${lbl}</span><span>${val}</span></div>`;
+document.getElementById('pvC').innerHTML=`<div id="qPA" data-docnumber="SO-STMT-${String(isOrder?data.number:(data.clientName||'')).replace(/\s+/g,'_')}" style="background:${t.bg};color:${t.txC};padding:32px;font-family:'${bf}',sans-serif;direction:rtl;max-width:740px;margin:0 auto">
+${hdr}
+<div style="text-align:center;font-family:'${hf}',sans-serif;font-size:${hs}px;font-weight:900;color:${t.totC};margin:12px 0 6px">${isOrder?'كشف حساب أمر توريد':'كشف دفعات مستلمة'}</div>
+<div style="text-align:center;font-size:13px;color:${txM};margin-bottom:16px">${isOrder?('أمر التوريد '+data.number+(data.clientName?(' — '+data.clientName):'')):('الجهة: '+data.clientName+(data.subtitle?(' — '+data.subtitle):''))} — بتاريخ ${fmtD(today)}</div>
+<table style="width:100%;border-collapse:collapse;margin:10px 0"><thead><tr>${th('#','center')}${th('التاريخ','right')}${th('أمر التوريد','right')}${th('طريقة الدفع','right')}${th('المبلغ المستلم','left')}${th('ملاحظة','right')}</tr></thead><tbody>${rows||`<tr><td colspan="6" style="text-align:center;padding:18px;color:${txM}">لا توجد دفعات مسجلة بعد</td></tr>`}</tbody></table>
+<div style="display:flex;justify-content:flex-end"><div style="width:230px">${line('عدد الدفعات',String(sum.count||0))}${line('إجمالي أوامر التوريد',fmtN(sum.ordersValue||0)+' '+cu)}${line('إجمالي المستلم',fmtN(sum.total||0)+' '+cu,'color:#25d366;font-weight:700')}<div style="border-top:2px solid ${t.thBd};margin-top:5px;padding-top:5px;font-size:${hs}px;font-weight:900;color:${left?'#f59e0b':'#25d366'};display:flex;justify-content:space-between"><span>المتبقي</span><span>${fmtN(sum.remaining||0)} ${cu}</span></div><div style="font-size:11px;color:${left?'#f59e0b':'#25d366'};font-weight:700;margin-top:3px;text-align:left">الحالة: ${left?'متبقٍ':'خالص ✓'}</div></div></div>
+<div style="margin-top:36px;display:flex;justify-content:space-between;align-items:flex-end"><div style="text-align:center"><div style="border-top:1px solid ${t.bdr};padding-top:5px;font-size:${bs}px;color:${t.txM};width:160px">توقيع ${data.clientName||'الجهة'}</div></div><div style="text-align:center"><div style="border-top:1px solid ${t.bdr};padding-top:5px;font-size:${bs}px;color:${t.txM};width:160px">توقيع ${s.companyName||'الشركة'}</div></div></div></div>`;
+_pvCurDoc={kind:'sostmt',label:(isOrder?'كشف حساب أمر توريد':'كشف دفعات مستلمة'),number:data.number||'',clientName:data.clientName||'',phone:data.phone||'',total:sum.total||0,remaining:sum.remaining||0,count:sum.count||0};
+document.getElementById('pvGenBtns').style.display='none';var _mb=document.getElementById('pvMfgBtn');if(_mb)_mb.style.display='none';om('mP')}
 function openSoRecvStmt(){
 const cn=_soRecvClientFilter();
 if(!cn){toast('اختر جهة أولاً من قائمة «الجهة»','er');return}
 const data=_soBuildClientStmt(cn);
 if(!data){toast('لا توجد بيانات','er');return}
-_soStmtOpen(data)}
+_soStmtView(data)}
 function openSoOrderStmt(soId){
 const data=_soBuildOrderStmt(soId);
 if(!data){toast('لا توجد بيانات','er');return}
-_soStmtOpen(data)}
-function _soStmtHtml(){
-const d=_soStmtData;if(!d)return '';
-const s=ls();const cu=((CU[s.currency]||{}).s)||'ر.س';
-const rows=d.rows.map(function(r,i){return '<tr><td style="border:1px solid #ccc;padding:5px 8px;text-align:center">'+(i+1)+'</td><td style="border:1px solid #ccc;padding:5px 8px">'+((r.date&&fmtD(r.date))||'—')+'</td><td style="border:1px solid #ccc;padding:5px 8px">'+(r.so||'—')+'</td><td style="border:1px solid #ccc;padding:5px 8px">'+(FIN_METH[r.method]||r.method||'—')+'</td><td style="border:1px solid #ccc;padding:5px 8px;font-weight:800">'+fmtN(r.amount)+' '+cu+'</td><td style="border:1px solid #ccc;padding:5px 8px">'+(r.note||'—')+'</td></tr>'}).join('');
-return '<div style="direction:rtl;font-family:Tajawal,sans-serif;max-width:700px;margin:0 auto;padding:24px;background:#fff;color:#111">'+
-'<div style="text-align:center;border-bottom:2px solid #00a885;padding-bottom:8px"><div style="font-size:18px;font-weight:900;color:#00a885">'+(s.companyName||'ProQuote')+'</div><div style="font-size:13px;font-weight:800;margin-top:4px">'+d.title+'</div>'+(d.subtitle?'<div style="font-size:11px;color:#666">'+d.subtitle+'</div>':'')+'</div>'+
-'<div style="display:flex;justify-content:space-between;gap:8px;margin:10px 0;flex-wrap:wrap"><div style="border:1px solid #ddd;border-radius:7px;padding:6px 10px;font-size:12px">عدد الدفعات: <b>'+d.sum.count+'</b></div><div style="border:1px solid #ddd;border-radius:7px;padding:6px 10px;font-size:12px">إجمالي المستلم: <b style="color:#0a7">'+fmtN(d.sum.total)+' '+cu+'</b></div><div style="border:1px solid #ddd;border-radius:7px;padding:6px 10px;font-size:12px">إجمالي الأوامر: <b>'+fmtN(d.sum.ordersValue)+' '+cu+'</b></div><div style="border:1px solid #ddd;border-radius:7px;padding:6px 10px;font-size:12px">المتبقي: <b style="color:'+(d.sum.remaining>0?'#c0392b':'#0a7')+'">'+fmtN(d.sum.remaining)+' '+cu+'</b></div></div>'+
-'<table style="width:100%;border-collapse:collapse;font-size:11.5px"><thead><tr style="background:#e8f6f2"><th style="border:1px solid #ccc;padding:5px 8px">#</th><th style="border:1px solid #ccc;padding:5px 8px">التاريخ</th><th style="border:1px solid #ccc;padding:5px 8px">أمر التوريد</th><th style="border:1px solid #ccc;padding:5px 8px">طريقة الدفع</th><th style="border:1px solid #ccc;padding:5px 8px">المبلغ</th><th style="border:1px solid #ccc;padding:5px 8px">ملاحظة</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-'<div style="margin-top:10px;font-size:10px;color:#666;text-align:left">صادر بتاريخ '+fmtD(new Date().toISOString().slice(0,10))+' — '+(s.companyName||'')+'</div></div>'}
-function soStmtPrint(){
-const body=_soStmtHtml();if(!body){toast('لا يوجد كشف','er');return}
-pqPrint({ctx:'a4',body:body,pageWmm:210,pageHmm:297,marginMode:'default'})}
-function soStmtWA(){
-const d=_soStmtData;if(!d)return '';
-const s=ls();const cu=((CU[s.currency]||{}).s)||'ر.س';
-const NL='\n';
-let msg='*'+d.title+'*'+NL;
-if(d.subtitle)msg+='('+d.subtitle+')'+NL;
-msg+=NL+'عدد الدفعات: '+d.sum.count+NL+'إجمالي المستلم: '+fmtN(d.sum.total)+' '+cu+NL+'إجمالي الأوامر: '+fmtN(d.sum.ordersValue)+' '+cu+NL+'المتبقي: '+fmtN(d.sum.remaining)+' '+cu+NL+NL+'— الدفعات —'+NL;
-d.rows.forEach(function(r,i){msg+=(i+1)+'. '+(r.date?fmtD(r.date):'—')+' — '+(r.so||'')+' — '+fmtN(r.amount)+' '+cu+((FIN_METH[r.method])?(' ('+FIN_METH[r.method]+')'):'')+(r.note?(' — '+r.note):'')+NL});
-msg+=NL+(s.companyName||'ProQuote');
-window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank');toast('فُتح واتساب برسالة الكشف','ok')}
+_soStmtView(data)}
+function soStmtPrint(){if(!_pvCurDoc||_pvCurDoc.kind!=='sostmt'){toast('لا يوجد كشف مفتوح','er');return}prQ()}
+function soStmtWA(){if(!_pvCurDoc||_pvCurDoc.kind!=='sostmt'){toast('لا يوجد كشف مفتوح','er');return}shareWA()}
 function delSoRecvPay(soId,payIndex){
 if(!confirm('حذف هذه الدفعة المستلمة؟ سيُعاد حساب حالة الدفع لأمر التوريد.'))return;
 const sos=ld(K.so);const i=sos.findIndex(function(x){return x.id===soId});if(i<0)return;
