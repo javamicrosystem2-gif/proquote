@@ -686,7 +686,8 @@ ipcMain.handle('print:html', async (_evt, o) => {
   // ملف مؤقت يُحذف فور انتهاء المهمة (يضم محتوى المستند)
   const dropTmp = () => { if (tmpFile) { try { fs.unlinkSync(tmpFile); } catch (_) {} tmpFile = null; } };
   try {
-    win = new BrowserWindow({ show: false, webPreferences: { sandbox: false } });
+    // «الطول التلقائي» يُقاس من scrollHeight وهو لا يقل عن ارتفاع النافذة — فنافذة قصيرة حتى لا يُحتسب طول النافذة (600px) طولاً للورقة
+    win = new BrowserWindow({ show: false, width: 800, height: (pw > 0 && (pauto || ph <= 0)) ? 100 : 600, webPreferences: { sandbox: false, backgroundThrottling: false } });
     let html = String(opts.html || '');
     const base = String(opts.baseHref || '');
     // حقن <base> فقط إن لم يوجد (تجنب الازدواج)

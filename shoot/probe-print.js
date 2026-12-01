@@ -134,14 +134,15 @@ async function run() {
     const baseHs = await js('(function(){return (ls().headingSize||22)})()');
     R('منزلق الهيدر يصغّر خط العنوان فعلاً (22→11)', Number(sized) === Math.round(Number(baseHs) * 0.5), sized + 'px');
     await js(`(function(){document.getElementById('wbpHdr').value='100';document.getElementById('wbpTbl').value='100';return true})()`);
-    // تفضيل القالب يُحفظ
-    await js(`(function(){var p=_wbpSet();var s=ls();s.wbpPrefs=p;sv('pq5_s',s);return true})()`);
-    t = await js('(function(){return (ls().wbpPrefs||{}).layout})()');
-    R('تفضيل القالب (مطابق للمعاينة) يُحفظ', t === 'exact');
+    // تفضيل القالب يُحفظ (الصيغة الجديدة: القالب الحالي + إعدادات مستقلة لكل قالب)
+    await js(`(function(){_wbpSet();_wbpPersistNow();return true})()`);
+    t = await js('(function(){var p=ls().wbpPrefs||{};return (p.layout||"")+"|"+(p.tpl&&p.tpl.exact&&p.tpl.label&&p.tpl.thermal?"tpl":"flat")})()');
+    R('تفضيل القالب (مطابق للمعاينة) يُحفظ بإعدادات مستقلة لكل قالب', t === 'exact|tpl', t);
 
-    // ===== 6) العودة للحراري القديم تعمل =====
-    const thermal = await js(`(function(){document.getElementById('wbpLayout').value='thermal';var p=_wbpSet();return _wbpBuild(p)})()`);
-    R('قالب «حراري مضغوط» القديم يعمل كما هو', thermal.includes('WB-901') && /border-bottom:1\.5px solid #000/.test(thermal));
+    // ===== 6) قالب «حراري» بمحرك القوالب =====
+    const thermal = await js(`(function(){wbpOpenPrint();return new Promise(function(res){setTimeout(function(){try{document.getElementById('wbpLayout').value='thermal';wbpLayoutChange();var p=_wbpSet();res(_wbpBuild(p))}catch(e){res('ERR:'+e.message)}},300)})})()`);
+    R('قالب «حراري» يعمل: الرقم والأصناف وهيدر بخط (محرك القوالب)', typeof thermal === 'string' && thermal.indexOf('WB-901') >= 0 && thermal.indexOf('تيشيرت قطن') >= 0 && /border-bottom:1px solid #000/.test(thermal), String(thermal).slice(0, 80));
+    await js("(function(){cm('mWbPrint');return true})()");
 
     // ===== 7) ⚙ تغيير الطابعة لاحقاً =====
     await js(`(function(){prnChangeFor('waybill');return true})()`);
@@ -171,14 +172,15 @@ async function run() {
 
     // البوليصة: exact يحترم المقاس المختار (80مم)
     await js("(function(){localStorage.setItem('pq5_wb', JSON.stringify([{id:'wbS',number:'WB-9',date:'2026-01-01',clientName:'عميل',items:[{name:'صنف',qty:2}],at:1}]));_pvCurDoc={kind:'waybill',id:'wbS'};return true})()");
-    t = await js("(function(){try{document.getElementById('wbpLayout').value='exact';document.getElementById('wbpSize').value='80xauto';wbpLayoutChange();wbpPrev();return 'ok'}catch(e){return 'ERR:'+e.message}})()");
+    t = await js("(function(){try{document.getElementById('wbpLayout').value='exact';wbpLayoutChange();document.getElementById('wbpSize').value='80xauto';wbpOnSize();wbpPrev();return 'ok'}catch(e){return 'ERR:'+e.message}})()");
     await sleep(500);
-    t = await js("(function(){var lbl=document.getElementById('wbpPrevLbl');var prev=document.getElementById('wbpPrev');return JSON.stringify({lbl:lbl?lbl.textContent:'',w:prev?((prev.firstChild&&parseFloat(prev.firstChild.style.width))||0):0})})()");
+    t = await js("(function(){var lbl=document.getElementById('wbpPrevLbl');var prev=document.getElementById('wbpPrev');var w=0;try{w=parseFloat(prev.firstElementChild.style.width)||0}catch(e){}return JSON.stringify({lbl:lbl?lbl.textContent:'',w:w})})()");
     const wr = JSON.parse(t||'{}');
-    R('البوليصة exact: المعاينة تعرض مقاس الورقة المختار (80مم) لا A4', (wr.lbl||'').indexOf('80')>=0 && wr.w>=30, t);
-    t = await js("(function(){var b=document.getElementById('wbpPrnLbl');var th=document.getElementById('wbpThermalOpts');var layout=document.getElementById('wbpLayout').value;return JSON.stringify({prnVisible:!!b,thermalHidden:layout==='exact'?th.style.display==='none':true})})()");
+    R('البوليصة exact: المعاينة تعرض مقاس الورقة المختار (80مم) لا A4', (wr.lbl||'').indexOf('80')>=0 && wr.w>=30 && wr.w<=80, t);
+    t = await js("(function(){var b=document.getElementById('wbpPrnLbl');var ex=document.getElementById('wbpExactOpts');var tp=document.getElementById('wbpTplOpts');var inf=document.getElementById('wbpInfoOpts');var layout=document.getElementById('wbpLayout').value;return JSON.stringify({prnVisible:!!b,exactShown:layout==='exact'?getComputedStyle(ex).display!=='none':false,tplHidden:layout==='exact'?getComputedStyle(tp).display==='none':true,infoHidden:layout==='exact'?getComputedStyle(inf).display==='none':true})})()");
     const wr2 = JSON.parse(t||'{}');
-    R('البوليصة exact: صف الطابعة ظاهر (خارج كتلة الحراري)', wr2.prnVisible===true && wr2.thermalHidden===true, t);
+    R('البوليصة exact: صف الطابعة ظاهر ولوحة منزلقاته ظاهرة ولوحات «ضبط الشكل/المعلومات» (لليبل والحراري) مخفية', wr2.prnVisible===true && wr2.exactShown===true && wr2.tplHidden===true && wr2.infoHidden===true, t);
+    await js("(function(){cm('mWbPrint');return true})()");
 
     // شريحة الإصدار بالشريط الجانبي + البانر فوق شاشة الدخول
     t = await js("(function(){var chip=document.getElementById('updChipVer');var dot=document.getElementById('updChipDot');var b=document.getElementById('updBanner');return JSON.stringify({chip:chip?chip.textContent:'NO',hasDot:!!dot,bannerZ:b?getComputedStyle(b).zIndex:'0'})})()");

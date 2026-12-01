@@ -455,16 +455,17 @@ body[data-share-size="lg"] .btn-w.btn-sm i,body[data-share-size="lg"] .md-h .btn
 </div><div class="md-f"><button class="btn btn-p" onclick="soStmtPrint()"><i class="fas fa-print"></i>طباعة الكشف</button><button class="btn btn-w" onclick="soStmtWA()"><i class="fab fa-whatsapp"></i>إرسال واتساب</button><button class="btn btn-s" onclick="cm('mSoStmt')">إغلاق</button></div></div></div>
 
 <!-- مودال إضافة دفعة مستلمة (ربط بأمر توريد) -->
-<div class="mo" id="mSoRecvPay"><div class="md md-m"><div class="md-h"><h3><i class="fas fa-arrow-down" style="color:#25d366;margin-left:5px"></i>دفعة مستلمة — أمر توريد</h3><button class="md-x" onclick="cm('mSoRecvPay')"><i class="fas fa-times"></i></button></div><div class="md-b">
+<div class="mo" id="mSoRecvPay"><div class="md md-m"><div class="md-h"><h3><i class="fas fa-arrow-down" style="color:#25d366;margin-left:5px"></i><span id="mSoRecvPayTitle">دفعة مستلمة — أمر توريد</span></h3><button class="md-x" onclick="cm('mSoRecvPay')"><i class="fas fa-times"></i></button></div><div class="md-b">
 <div class="fg" style="margin-bottom:10px"><label class="fl">ربط بأمر توريد</label><select class="fi" id="soRecvSo" onchange="soRecvOnSo()"></select></div>
 <div id="soRecvInfo" style="background:var(--bg2);border:1px solid var(--brd);border-radius:10px;padding:10px 14px;margin-bottom:12px;display:none"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><div><div style="font-size:10px;color:var(--t3)">العميل</div><div id="soRecvClient" style="font-size:13px;font-weight:700"></div></div><div style="text-align:center"><div style="font-size:10px;color:var(--t3)">إجمالي الأمر</div><div id="soRecvTotal" style="font-size:13px;font-weight:700;color:var(--acc)"></div></div><div style="text-align:center"><div style="font-size:10px;color:var(--t3)">المستلم سابقاً</div><div id="soRecvPaid" style="font-size:13px;font-weight:700;color:#25d366"></div></div><div style="text-align:center"><div style="font-size:10px;color:var(--t3)">المتبقي</div><div id="soRecvRemain" style="font-size:13px;font-weight:800;color:var(--red)"></div></div></div></div>
+<div id="soRecvLedger" style="display:none;margin-bottom:12px;border:1px solid var(--brd);border-radius:10px;overflow:hidden"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--bg2)"><div style="font-size:12px;font-weight:800"><i class="fas fa-list-ol" style="color:var(--acc);margin-left:4px"></i>دفعات هذا الأمر: <b id="soRecvCnt" style="color:#25d366">0</b><span style="font-weight:400;color:var(--t3)"> — إجمالي المستلم:</span> <b id="soRecvSum">0</b></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-p btn-xs" onclick="soRecvStmt()"><i class="fas fa-file-invoice-dollar"></i> كشف حساب</button><button class="btn btn-s btn-xs" onclick="soRecvStmtPrint()"><i class="fas fa-print"></i> طباعة الكشف</button><button class="btn btn-w btn-xs" onclick="soRecvStmtWA()"><i class="fab fa-whatsapp"></i> واتساب</button></div></div><div style="max-height:210px;overflow:auto"><table class="dt"><thead><tr><th>#</th><th>تاريخ الدفعة</th><th>المبلغ</th><th>الطريقة</th><th>ملاحظة</th><th style="width:104px">إجراءات</th></tr></thead><tbody id="soRecvTb"></tbody></table></div></div>
 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
 <div class="fg"><label class="fl">المبلغ المستلم</label><input type="number" class="fi" id="soRecvAmount" min="0" step="0.01" style="text-align:left;direction:ltr" placeholder="0.00"></div>
 <div class="fg"><label class="fl">تاريخ الاستلام</label><input type="date" class="fi" id="soRecvDate"></div>
 <div class="fg"><label class="fl">طريقة الدفع</label><select class="fi" id="soRecvMethod"><option value="cash">كاش</option><option value="bank_transfer">تحويل بنكي</option><option value="cheque">شيك</option><option value="ewallet">محفظة</option><option value="instapay">إنستاباي</option></select></div>
 </div>
 <div class="fg" style="margin-top:10px"><label class="fl">ملاحظات</label><input class="fi" id="soRecvNote" placeholder="ملاحظة على الدفعة (اختياري)"></div>
-</div><div class="md-f"><button class="btn btn-p" onclick="saveSoRecvPay()"><i class="fas fa-save"></i>حفظ الدفعة المستلمة</button><button class="btn btn-s" onclick="cm('mSoRecvPay')">إلغاء</button></div></div></div>
+</div><div class="md-f"><button class="btn btn-p" id="soRecvSaveBtn" onclick="saveSoRecvPay()"><i class="fas fa-save"></i>حفظ الدفعة المستلمة</button><button class="btn btn-s" id="soRecvCancelEdit" style="display:none" onclick="soRecvCancelEdit()">إلغاء التعديل</button><button class="btn btn-s" onclick="cm('mSoRecvPay')">إلغاء</button></div></div></div>
 
 <!-- إضافة دفعة مستلمة (أوامر التوريد) -->
 <div class="pg" id="p-sorecv">
@@ -1492,38 +1493,83 @@ body[data-share-size="lg"] .btn-w.btn-sm i,body[data-share-size="lg"] .md-h .btn
 <!-- مودال شركة جديدة (تعدد الشركات) -->
 <div class="mo" id="mCompany"><div class="md md-s"><div class="md-h"><h3><i class="fas fa-building" style="color:var(--acc);margin-left:5px"></i>شركة جديدة</h3><button class="md-x" onclick="cm('mCompany')"><i class="fas fa-times"></i></button></div><div class="md-b"><div class="fg"><label class="fl">اسم الشركة</label><input class="fi" id="compName" placeholder="مثال: شركة النيل للتجارة" onkeydown="if(event.key==='Enter'){event.preventDefault();cfComp()}"></div><div style="background:var(--bg0);border:1px solid var(--brd);border-radius:8px;padding:9px;font-size:10.5px;color:var(--t3);margin-top:8px"><i class="fas fa-circle-info" style="color:var(--blu);margin-left:4px"></i>كل شركة تحصل على قاعدة بيانات معزولة تماماً: عروضها وعملاؤها وإعداداتها ومستخدموها — بلا أي تداخل مع الشركات الأخرى.</div></div><div class="md-f"><button class="btn btn-p" onclick="cfComp()"><i class="fas fa-check"></i>إنشاء</button><button class="btn btn-s" onclick="cm('mCompany')">إلغاء</button></div></div></div>
 
-<!-- مودال إعدادات طباعة البوليصة (حراري/A4/عادي) -->
-<div class="mo" id="mWbPrint"><div class="md"><div class="md-h"><h3><i class="fas fa-print" style="color:var(--acc);margin-left:5px"></i>طباعة البوليصة — إعدادات احترافية</h3><button class="md-x" onclick="cm('mWbPrint')"><i class="fas fa-times"></i></button></div><div class="md-b">
-<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;margin-bottom:10px">
-<div class="fg"><label class="fl">القالب</label><select class="fi" id="wbpLayout" onchange="wbpLayoutChange()"><option value="exact" selected>مطابق للمعاينة بالضبط — بأي مقاس</option><option value="label">ليبل شحن (مضغوط)</option><option value="thermal">حراري مضغوط (قديم)</option></select></div>
-<div class="fg"><label class="fl">قوالب جاهزة</label><select class="fi" id="wbpTpl" onchange="wbpApplyTpl()"><option value="">— اختر قالباً —</option><option value="ship100x50">شحن ليبل 100×50</option><option value="ship100x150">شحن 100×150</option><option value="thermal80">حراري 80مم</option><option value="a4">A4 مطابق</option></select></div>
-<div class="fg" style="display:none"><label class="fl">_</label></div>
-<div class="fg"><label class="fl">مقاس الورقة</label><select class="fi" id="wbpSize" onchange="wbpOnSize()"><option value="58xauto">حراري 58 مم (طول تلقائي)</option><option value="80xauto" selected>حراري 80 مم (طول تلقائي)</option><option value="58x100">حراري 58×100 مم</option><option value="80x140">حراري 80×140 مم</option><option value="100x150">حراري/ملصق 100×150 مم</option><option value="100x50">ليبل شحن 100×50 مم</option><option value="a4">A4 عادي</option><option value="custom">مخصص…</option></select></div>
-<div class="fg" id="wbpCW" style="display:none"><label class="fl">العرض (مم)</label><input type="number" class="fi" id="wbpW" value="80" min="30" max="220" style="text-align:left;direction:ltr"></div>
-<div class="fg" id="wbpCH" style="display:none"><label class="fl">الارتفاع (مم — 0=تلقائي)</label><input type="number" class="fi" id="wbpH" value="0" min="0" max="300" style="text-align:left;direction:ltr"></div>
+<style>
+.wbp-card{background:var(--bg2);border:1px solid var(--brd);border-radius:10px;padding:10px 12px}
+.wbp-card-h{font-size:12px;font-weight:800;margin-bottom:8px;display:flex;align-items:center;gap:5px}
+.wbp-card-h i{color:var(--acc);font-size:11px}
+.wbp-hint{margin-top:8px;font-size:10.5px;color:var(--t3);line-height:1.7;display:flex;gap:6px;align-items:flex-start}
+.wbp-hint i{color:var(--blu);margin-top:3px}
+.wbp-checks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 8px;grid-column:1/-1}
+.wbp-checks label{display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)}
+.wbp-checks input{accent-color:var(--acc)}
+.wbp-card .fg{margin:0}
+.wbp-card input[type=range]{width:100%;accent-color:var(--acc)}
+</style>
+<!-- مودال طباعة البوليصة — إعدادات احترافية (عمود الإعدادات + معاينة حية) -->
+<div class="mo" id="mWbPrint"><div class="md md-xl"><div class="md-h"><h3><i class="fas fa-print" style="color:var(--acc);margin-left:5px"></i>طباعة البوليصة — إعدادات احترافية</h3><button class="md-x" onclick="cm('mWbPrint')"><i class="fas fa-times"></i></button></div>
+<div class="md-b" style="display:grid;grid-template-columns:minmax(320px,410px) 1fr;gap:14px;align-items:start">
+<div style="display:flex;flex-direction:column;gap:10px;max-height:72vh;overflow:auto;padding:2px 2px 2px 6px">
+<div class="wbp-card">
+<div class="wbp-card-h"><i class="fas fa-file-alt"></i>القالب والمقاس</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div class="fg"><label class="fl">القالب</label><select class="fi" id="wbpLayout" onchange="wbpLayoutChange()"><option value="exact" selected>مطابق للمعاينة بالضبط</option><option value="label">ليبل شحن</option><option value="thermal">حراري (رول)</option></select></div>
+<div class="fg"><label class="fl">قوالب جاهزة (تعيد ضبط القالب)</label><select class="fi" id="wbpTpl" onchange="wbpApplyTpl()"><option value="">— اختر قالباً —</option><option value="ship100x50">شحن ليبل 100×50 — مربعات مضغوط</option><option value="ship100x150">شحن 100×150 — مربعات كامل بالتواقيع</option><option value="ship70x40">شحن 70×40 — بسيط صغير</option><option value="thermal80">حراري 80 مم — كلاسيكي</option><option value="thermal58">حراري 58 مم — بسيط</option><option value="a4">A4 مطابق للمعاينة</option></select></div>
+<div class="fg"><label class="fl">مقاس الورقة / الليبل</label><select class="fi" id="wbpSize" onchange="wbpOnSize()"><option value="58xauto">حراري 58 مم (طول تلقائي)</option><option value="80xauto" selected>حراري 80 مم (طول تلقائي)</option><option value="58x100">حراري 58×100 مم</option><option value="80x140">حراري 80×140 مم</option><option value="70x40">ليبل 70×40 مم</option><option value="100x50">ليبل شحن 100×50 مم</option><option value="100x100">ليبل 100×100 مم</option><option value="100x150">ليبل 100×150 مم</option><option value="a4">A4 عادي</option><option value="custom">مخصص…</option></select></div>
+<div class="fg" id="wbpCW" style="display:none"><label class="fl">العرض (مم)</label><input type="number" class="fi" id="wbpW" value="80" min="30" max="220" style="text-align:left;direction:ltr" oninput="wbpPrev()"></div>
+<div class="fg" id="wbpCH" style="display:none"><label class="fl">الارتفاع (مم — 0 = تلقائي)</label><input type="number" class="fi" id="wbpH" value="0" min="0" max="300" style="text-align:left;direction:ltr" oninput="wbpPrev()"></div>
 </div>
-<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;margin-bottom:10px">
-<div class="fg"><label class="fl">تكبير الهيدر <b id="wbpHdrLbl">60%</b></label><input type="range" id="wbpHdr" min="30" max="100" value="60" style="width:100%;accent-color:var(--acc)" oninput="document.getElementById('wbpHdrLbl').textContent=this.value+'%';wbpPrev()"></div>
-<div class="fg"><label class="fl">تكبير الأصناف <b id="wbpTblLbl">75%</b></label><input type="range" id="wbpTbl" min="50" max="120" value="75" style="width:100%;accent-color:var(--acc)" oninput="document.getElementById('wbpTblLbl').textContent=this.value+'%';wbpPrev()"></div>
-<div class="fg"><label class="fl">تكبير الخط العام <b id="wbpFsLbl">80%</b></label><input type="range" id="wbpFs" min="60" max="110" value="80" style="width:100%;accent-color:var(--acc)" oninput="document.getElementById('wbpFsLbl').textContent=this.value+'%';wbpPrev()"></div>
-<div class="fg"><label class="fl">الهامش (مم)</label><input type="number" class="fi" id="wbpMargin" value="2" min="0" max="10" style="text-align:center"></div>
-<div class="fg"><label class="fl">حجم الطباعة <b id="wbpPrintScaleLbl">100%</b></label><input type="range" id="wbpPrintScale" min="50" max="160" value="100" style="width:100%;accent-color:var(--acc)" oninput="document.getElementById('wbpPrintScaleLbl').textContent=this.value+'%';wbpPrev()"></div>
+<div class="wbp-hint"><i class="fas fa-circle-info"></i><span>لكل قالب مقاسه وشكله ومعلوماته المحفوظة — التبديل بين القوالب يسترجع إعدادات كل منها تلقائياً.</span></div>
 </div>
-<div id="wbpThermalOpts" style="display:none">
-<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="wbpShowQr" checked style="accent-color:var(--acc)">QR</label>
-<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="wbpCompactHdr" checked style="accent-color:var(--acc)">هيدر مضغوط (سطر واحد)</label><label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="wbpFullHdr" style="accent-color:var(--acc)" onchange="wbpPrev()">الهيدر الافتراضي الكامل</label><label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="wbpMeta" checked style="accent-color:var(--acc)" onchange="wbpPrev()">عنوان البوليصة والرقم والتاريخ</label>
-<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="wbpShowSign" checked style="accent-color:var(--acc)">التواقيع</label>
-<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="wbpShowTot" checked style="accent-color:var(--acc)">إجمالي الكمية</label>
+<div class="wbp-card">
+<div class="wbp-card-h"><i class="fas fa-shapes"></i>ضبط الشكل</div>
+<div id="wbpTplOpts" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div class="fg"><label class="fl">النمط</label><select class="fi" id="wbpStyle" onchange="wbpPrev()"><option value="lines">كلاسيكي بخطوط</option><option value="boxes">مربعات بحدود</option><option value="plain">بسيط بلا حدود</option></select></div>
+<div class="fg"><label class="fl">المحاذاة</label><select class="fi" id="wbpAlign" onchange="wbpPrev()"><option value="right">يمين</option><option value="center">وسط</option></select></div>
+<div class="fg"><label class="fl">حجم الخط <b id="wbpFsTLbl">100%</b></label><input type="range" id="wbpFsT" min="60" max="160" value="100" oninput="wbpPrev()"></div>
+<div class="fg"><label class="fl">الحشوة (مم) <b id="wbpPadLbl">2</b></label><input type="range" id="wbpPad" min="0" max="6" value="2" oninput="wbpPrev()"></div>
+<div class="fg"><label class="fl">استدارة الإطار <b id="wbpRadiusLbl">0</b></label><input type="range" id="wbpRadius" min="0" max="14" value="0" oninput="wbpPrev()"></div>
+<div class="fg" style="display:flex;align-items:center;gap:6px;padding-top:14px"><label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="wbpBorder" onchange="wbpPrev()" style="accent-color:var(--acc)">إطار خارجي حول الليبل</label></div>
+</div>
+<div id="wbpExactOpts" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div class="fg"><label class="fl">تكبير الهيدر <b id="wbpHdrLbl">60%</b></label><input type="range" id="wbpHdr" min="30" max="100" value="60" oninput="wbpPrev()"></div>
+<div class="fg"><label class="fl">تكبير الأصناف <b id="wbpTblLbl">75%</b></label><input type="range" id="wbpTbl" min="50" max="120" value="75" oninput="wbpPrev()"></div>
+<div class="fg"><label class="fl">تكبير الخط العام <b id="wbpFsLbl">80%</b></label><input type="range" id="wbpFs" min="60" max="110" value="80" oninput="wbpPrev()"></div>
+<div class="fg"><label class="fl">الهامش (مم)</label><input type="number" class="fi" id="wbpMargin" value="2" min="0" max="10" style="text-align:center" oninput="wbpPrev()"></div>
+<div class="fg"><label class="fl">حجم الطباعة <b id="wbpPrintScaleLbl">100%</b></label><input type="range" id="wbpPrintScale" min="50" max="160" value="100" oninput="wbpPrev()"></div>
 </div>
 </div>
-<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-<span style="font-size:10.5px;color:var(--t3)">تُحفظ إعداداتك تلقائياً</span>
-<div style="flex:1"></div>
-<span id="wbpPrnLbl" style="font-size:10.5px;color:var(--acc)">الطابعة: —</span><button class="btn btn-s btn-xs" onclick="prnChangeFor('waybill')"><i class="fas fa-gear"></i> تغيير الطابعة</button>
+<div class="wbp-card">
+<div class="wbp-card-h"><i class="fas fa-list-check"></i>المعلومات الظاهرة</div>
+<div id="wbpInfoOpts" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div class="fg"><label class="fl">هيدر الشركة</label><select class="fi" id="wbpHdrStyle" onchange="wbpPrev()"><option value="compact">مضغوط (الاسم + الهاتف)</option><option value="full">الكامل (كما في المستندات)</option><option value="off">بدون</option></select></div>
+<div class="fg"><label class="fl">حجم QR (مم) <b id="wbpQrSizeLbl">14</b></label><input type="range" id="wbpQrSize" min="8" max="40" value="14" oninput="wbpPrev()"></div>
+<div class="wbp-checks">
+<label><input type="checkbox" id="wbpQr" checked onchange="wbpPrev()">QR</label>
+<label><input type="checkbox" id="wbpMeta" checked onchange="wbpPrev()">العنوان والرقم والتاريخ</label>
+<label><input type="checkbox" id="wbpClient" checked onchange="wbpPrev()">اسم العميل</label>
+<label><input type="checkbox" id="wbpPhone" checked onchange="wbpPrev()">الهاتف</label>
+<label><input type="checkbox" id="wbpAddress" checked onchange="wbpPrev()">العنوان</label>
+<label><input type="checkbox" id="wbpSupply" checked onchange="wbpPrev()">أمر التوريد</label>
+<label><input type="checkbox" id="wbpItems" checked onchange="wbpPrev()">جدول الأصناف</label>
+<label><input type="checkbox" id="wbpColSize" checked onchange="wbpPrev()">عمود المقاس</label>
+<label><input type="checkbox" id="wbpColColor" checked onchange="wbpPrev()">عمود اللون</label>
+<label><input type="checkbox" id="wbpNotes" checked onchange="wbpPrev()">الملاحظات</label>
+<label><input type="checkbox" id="wbpShowTot" checked onchange="wbpPrev()">إجمالي القطع</label>
+<label><input type="checkbox" id="wbpShowSign" checked onchange="wbpPrev()">التواقيع</label>
 </div>
-<div id="wbpPrevWrap" style="background:#fff;border-radius:8px;padding:10px;display:flex;flex-direction:column;align-items:center;overflow:auto;max-height:300px"><div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span style="font-size:10px;color:var(--t3)" id="wbpPrevLbl">معاينة طبق الأصل</span><select class="fi" id="wbpZoom" style="padding:2px 8px;font-size:10px" onchange="wbpPrev()"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5" selected>50%</option><option value="0.35">35%</option></select></div><div id="wbpPrev" style="background:#fff"></div></div>
-</div><div class="md-f"><button class="btn btn-p" onclick="wbpPrintNow()"><i class="fas fa-print"></i>طباعة الآن</button><button class="btn btn-s" onclick="cm('mWbPrint')">إلغاء</button></div></div></div>
+<div class="fg"><label class="fl">أقصى عدد أصناف بالجدول <b id="wbpItemsMaxLbl">الكل</b></label><input type="range" id="wbpItemsMax" min="0" max="12" value="0" oninput="wbpPrev()"></div>
+</div>
+<div class="wbp-hint" id="wbpInfoHint" style="display:none"><i class="fas fa-circle-info"></i><span>قالب «مطابق للمعاينة بالضبط» يعرض كل معلومات المعاينة كما هي — ضبط الشكل والمعلومات متاح لقالي «ليبل شحن» و«حراري».</span></div>
+</div>
+<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span id="wbpPrnLbl" style="font-size:10.5px;color:var(--acc)">الطابعة: —</span><div style="flex:1"></div><button class="btn btn-s btn-xs" onclick="prnChangeFor('waybill')"><i class="fas fa-gear"></i> تغيير الطابعة</button></div>
+</div>
+<div style="position:sticky;top:0;background:#fff;border:1px solid var(--brd);border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;max-height:72vh;overflow:auto">
+<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;width:100%"><span style="font-size:10.5px;color:var(--t3)" id="wbpPrevLbl">معاينة</span><div style="flex:1"></div><label style="font-size:10.5px;color:var(--t3);display:flex;align-items:center;gap:5px">تكبير المعاينة <select class="fi" id="wbpZoom" style="padding:2px 8px;font-size:10px" onchange="wbpPrev()"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5" selected>50%</option><option value="0.35">35%</option><option value="0.25">25%</option></select></label></div>
+<div id="wbpPrev" style="background:#fff;display:flex;justify-content:center"></div>
+</div>
+</div>
+<div class="md-f"><button class="btn btn-p" onclick="wbpPrintNow()"><i class="fas fa-print"></i>طباعة الآن</button><button class="btn btn-s" onclick="cm('mWbPrint')">إغلاق</button></div>
+</div></div>
 
 <!-- مودال إدخال موحد (بديل prompt غير المدعوم في Electron) -->
 <div class="mo" id="mPqPrompt"><div class="md md-s"><div class="md-h"><h3 id="pqPromptTitle">إدخال</h3><button class="md-x" onclick="cm('mPqPrompt')"><i class="fas fa-times"></i></button></div><div class="md-b"><div class="fg"><label class="fl" id="pqPromptLbl">القيمة</label><input class="fi" id="pqPromptInput" onkeydown="if(event.key==='Enter'){event.preventDefault();pqPromptOk()}"></div><p style="font-size:10.5px;color:var(--t3)" id="pqPromptHint"></p></div><div class="md-f"><button class="btn btn-p" onclick="pqPromptOk()"><i class="fas fa-check"></i>موافق</button><button class="btn btn-s" onclick="cm('mPqPrompt')">إلغاء</button></div></div></div>
@@ -1866,7 +1912,9 @@ async function subActivate(){const k=(document.getElementById('subKey').value||'
 function licReqWa(){try{licRequestKey&&licRequestKey('wa')}catch(e){}}
 function go(p){if(p==='sub'){try{openLicenseModal()}catch(e){};return}if(window._licBlocked){toast('فعّل الترخيص أولاً للمتابعة',"er");return}if(window._secGate&&!window._secGate(p))return;if(window._usrGate&&!_usrGate(p))return;document.querySelectorAll('.pg').forEach(e=>e.classList.remove('on'));document.querySelectorAll('.sb-it').forEach(e=>e.classList.remove('on'));const pg=document.getElementById('p-'+p);if(pg){pg.classList.add('on');const f=pg.querySelector(':scope>.topbar+*');if(f){f.classList.remove('fi-in');void f.offsetWidth;f.classList.add('fi-in')}}document.querySelectorAll('.sb-it').forEach(i=>{if(i.getAttribute('onclick')?.includes(p))i.classList.add('on')});_usrCurSec=p;if(p==='dash')updDash();if(p==='quotes')rql();if(p==='tech')rTfL();if(p==='receipt')rRcL();if(p==='custom'){rCuL();rCuTypesL();}if(p==='full')rFlL();if(p==='clients')rCG();if(p==='products')rPT();if(p==='warehouse')rWhL();if(p==='tenders')rTdL();if(p==='shipping'){rShpL();rCrL();}if(p==='auth'){rAuL();rAuTypesL();}if(p==='io')rIoL();if(p==='mfg')rMfgL();if(p==='notes')rNtL();if(p==='emp')rEmpL();if(p==='rcpt')rRcptL();if(p==='documents')rDcL();if(p==='samples')rSaL();if(p==='purchase')rPoL();if(p==='supply')rSoL();if(p==='returns')rRtL();if(p==='payments')rPayL();if(p==='receivables'){rRecL();try{rSoBalances()}catch(e){}}if(p==='sorecv')rSoRecvL();if(p==='ei'){rEiL();try{_eiBoot()}catch(e){}}if(p==='company')rCompL();;if(p==='adm')rAdmL();if(p==='settings'){ldSF();rTG();try{if(window.proquote&&window.proquote.getVersion){window.proquote.getVersion().then(function(v){var e=document.getElementById('aboutVer');if(e)e.textContent=v})}else{var e2=document.getElementById('aboutVer');if(e2)e2.textContent='ويب'}}catch(e){}try{rdrThemes()}catch(e){};try{ldStampSig()}catch(e){};try{rdrPlansAdmin()}catch(e){}}document.getElementById('MC').scrollTop=0}
 function stab(t){document.querySelectorAll('.stab').forEach(e=>e.classList.remove('on'));document.querySelectorAll('.spanel').forEach(e=>e.classList.remove('on'));document.querySelector(`.stab[onclick*="${t}"]`)?.classList.add('on');document.getElementById('sp-'+t)?.classList.add('on');if(t==='tpl')rTG();if(t==='company')ldLogo()}
-function om(id){if(window._omGate&&!_omGate(id))return;document.getElementById(id).classList.add('show');document.body.style.overflow='hidden'}
+function om(id){if(window._omGate&&!_omGate(id))return;var _oe=document.getElementById(id);_oe.classList.add('show');document.body.style.overflow='hidden';
+// ترتيب الطبقات: النافذة تُفتح فوق أي نافذة مفتوحة (كان الترتيب بحسب موضعها بالصفحة فكانت تنفتح خلفها) — منتقي الطابعة له طبقة خاصة أعلى
+if(id!=='mPrnPick'&&_oe.classList.contains('mo')){var _on=document.querySelectorAll('.mo.show').length;_oe.style.zIndex=String(9998+_on)}}
 function cm(id){document.getElementById(id).classList.remove('show');document.body.style.overflow='';if(id==='mP'){try{document.getElementById('pvC').innerHTML='';_pvCurDoc=null;pvId=null}catch(e){}}if(id==='licLock'){var lk=document.getElementById('licLock');if(lk)lk.style.display='none'}else{try{licEnforce()}catch(e){}}}
 document.querySelectorAll('.mo').forEach(o=>o.addEventListener('click',e=>{if(e.target===o){cm(o.id)}}));
 function toast(m,t='ok'){if(!window._toastRemote){try{p2pBroadcastToast(m,t)}catch(e){}}window._toastRemote=false;const c=document.getElementById('TC'),d=document.createElement('div');d.className='tt tt-'+t;const ic={ok:'fa-check-circle',er:'fa-times-circle','in':'fa-info-circle'},cl={ok:'var(--acc)',er:'var(--red)','in':'var(--blu)'};d.innerHTML=`<i class="fas ${ic[t]}" style="color:${cl[t]};font-size:15px"></i><span>${m}</span>`;c.appendChild(d);setTimeout(()=>{d.classList.add('out');setTimeout(()=>d.remove(),250)},2800)}
@@ -2204,116 +2252,188 @@ pqPrompt('إعادة تسمية الفرع','الاسم الجديد:',w.name,''
 // ===== طابعة بوليصة الشحن الاحترافية (حراري/A4 — ورقة واحدة) =====
 function wbpOnSize(){const v=document.getElementById('wbpSize').value;const cust=(v==='custom');document.getElementById('wbpCW').style.display=cust?'':'none';document.getElementById('wbpCH').style.display=cust?'':'none';wbpPrev()}
 function _wbpSet(){return {layout:(document.getElementById('wbpLayout')?document.getElementById('wbpLayout').value:'exact'),size:document.getElementById('wbpSize').value,w:document.getElementById('wbpW').value,h:document.getElementById('wbpH').value,hdr:document.getElementById('wbpHdr').value,tbl:document.getElementById('wbpTbl').value,fs:document.getElementById('wbpFs').value,printScale:(document.getElementById('wbpPrintScale')?document.getElementById('wbpPrintScale').value:100),margin:document.getElementById('wbpMargin').value,qr:document.getElementById('wbpShowQr').checked,compact:document.getElementById('wbpCompactHdr').checked,fullHdr:document.getElementById('wbpFullHdr').checked,meta:document.getElementById('wbpMeta').checked,sign:document.getElementById('wbpShowSign').checked,tot:document.getElementById('wbpShowTot').checked}}
-function _wbpDims(p){if(p.size==='custom')return [Math.max(30,parseInt(p.w)||80),Math.max(0,parseInt(p.h)||0)];if(p.size==='a4')return [210,297];const pr=p.size.split('x');return [parseInt(pr[0]),(pr[1]==='auto'||pr[1]===undefined)?0:parseInt(pr[1])]}
-function wbpLayoutChange(){const lay=document.getElementById('wbpLayout').value;var th=document.getElementById('wbpThermalOpts');if(th)th.style.display=(lay==='thermal')?'':'none';wbpPrev()}
+// ===== طباعة البوليصة — محرك قوالب: كل قالب له مقاسه وشكله ومعلوماته المحفوظة =====
+// «مطابق للمعاينة بالضبط»: نسخة مصغّرة من معاينة المستند بأي مقاس · «ليبل شحن» و«حراري»: محرك واحد بإعدادات مستقلة لكل قالب
+function _wbpDims(p){if(p.size==='custom')return [Math.max(30,parseInt(p.w)||80),Math.max(0,parseInt(p.h)||0)];if(p.size==='a4')return [210,297];const pr=String(p.size||'80xauto').split('x');return [parseInt(pr[0])||80,(pr[1]==='auto'||pr[1]===undefined)?0:parseInt(pr[1])]}
 function _wbpCurDoc(){return ld(K.wb).find(function(x){return x.id===((_pvCurDoc||{}).id)})||ld(K.wb)[ld(K.wb).length-1]}
 // exact: ضبط تلقائي كامل لأي مقاس — قالب المعاينة يتصاغر كله نسبياً لعرض الورقة (zoom)
+// عرض مستند المعاينة الفعلي 740px (border-box) = 195.8mm — كان يُحسب 186mm فيتجاوز الورق ويُقص يسار الصفحة (QR وعمود الكمية وتوقيع الشركة)
 function _wbExactFit(d,W,H,p){
-// المنزلقات الثلاثة تعمل فعلاً: الهيدر والأصناف والخط العام تمر للقالب
-// + منزلق «حجم الطباعة» اليدوي يضاعف التكبير التلقائي فوق ملاءمة العرض
 const zK=(parseFloat(p.printScale)||100)/100;
-const baseScale=Math.max(0.22,Math.min(2.2,((W-((p.margin||0)*2))/186)*zK));
+const baseScale=Math.max(0.22,Math.min(2.2,(((W-((p.margin||0)*2))*3.7795)/740)*zK));
 const inner=_wbDocHtml(d,(p.hdr||100)/100,(p.tbl||100)/100,(p.fs||100)/100);
 return '<div style="width:'+W+'mm;'+(H>0?('height:'+H+'mm;overflow:hidden;'):'')+'background:#fff;direction:rtl;box-sizing:border-box;padding:'+(p.margin||2)+'mm;overflow:hidden">'+
 '<div style="transform:scale('+baseScale.toFixed(4)+');transform-origin:top right;width:'+Math.round(740*baseScale)+'px">'+inner+'</div></div>'}
-function _wbpBuild(p){
-const d=_wbpCurDoc();if(!d)return '';
-// القالب المطابق للمعاينة بالضبط — نفس ثيم المعاينة وأعمدتها بمقاييس المنزلقات
-if(p.layout==='exact'){const inner=_wbDocHtml(d,p.hdr/100,p.tbl/100,p.fs/100);return '<div style="background:#fff;direction:rtl">'+inner+'</div>'}
-const s=ls();const W=_wbpDims(p)[0];
-const scale=p.fs/100,hdrS=p.hdr/100,tblS=p.tbl/100;
-var _fullHdrHtml='';
-if(p.fullHdr){const t=TP[s.template||'classic'];const hf=s.headingFont||'Tajawal',bf2=s.bodyFont||'Tajawal';const dk=!!t.dk;const txC=dk?'#ffffff':t.txC,txL=dk?'rgba(255,255,255,.7)':t.txL,txM=dk?'rgba(255,255,255,.5)':t.txM;
-_fullHdrHtml=buildCompanyHeader(t,s,hf,bf2,(s.headingSize||22)*hdrS,(s.bodySize||13)*scale,txC,txL,txM);}
-const fullHdrBlock=(p.fullHdr&&_fullHdrHtml)?_fullHdrHtml:'';
-const base=10*scale; // حجم خط أساسي متكيف
-const qr=(p.qr&&d.number)?mkQR(d.number,3):'';
-const logo=s.logo?('<img src="'+s.logo+'" style="max-height:'+(22*hdrS*scale)+'px;max-width:'+(44*hdrS*scale)+'px;object-fit:contain">'):'';
-const info=p.compact
-?('<div style="font-size:'+(base*0.9)+'px;font-weight:800">'+(s.companyName||'الشركة')+(s.phone?' · '+s.phone:'')+'</div>')
-:('<div style="font-size:'+(base*1.15*hdrS)+'px;font-weight:900">'+(s.companyName||'الشركة')+'</div>'+(s.address?'<div style="font-size:'+(base*0.75*hdrS)+'px">'+s.address+'</div>':'')+(s.phone?'<div style="font-size:'+(base*0.75*hdrS)+'px">'+s.phone+(s.email?' · '+s.email:'')+'</div>':''));
-const head=(fullHdrBlock&&fullHdrBlock.length)?fullHdrBlock:('<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;border-bottom:1.5px solid #000;padding-bottom:3px;margin-bottom:4px">'+logo+info+(qr?('<img src="'+qr+'" style="width:'+(26*scale)+'px;height:'+(26*scale)+'px">'):'')+'</div>');
-const meta=(p.meta!==false)?('<div style="font-size:'+(base*0.95)+'px;font-weight:800;margin-bottom:3px">بوليصة شحن صادرة</div><div style="display:flex;justify-content:space-between;flex-wrap:wrap;font-size:'+(base*0.85)+'px;margin-bottom:3px"><span>رقم البوليصة: <b>'+d.number+'</b></span><span>بتاريخ '+fmtD(d.date)+'</span></div>'):'';
-const cliBlock='<div style="font-size:'+(base*0.8)+'px;margin-bottom:4px;padding-bottom:3px;border-bottom:1px dashed #999"><b>العميل:</b> '+(d.clientName||'—')+(d.address?' · '+d.address:'')+(d.phone?' · '+d.phone:'')+(d.supplyNumber?' · أمر توريد: '+d.supplyNumber:'')+'</div>';
-let rows='';
-(d.items||[]).forEach(function(it,i){rows+='<tr><td style="text-align:center">'+(i+1)+'</td><td>'+it.name+(it.size?' — مقاس '+it.size:'')+(it.color?' — '+it.color:'')+'</td><td style="text-align:center;font-weight:800">'+fmtN(it.qty||0)+'</td></tr>'});
-const tbl='<table style="width:100%;border-collapse:collapse;font-size:'+(base*tblS)+'px"><thead><tr style="border-bottom:1px solid #000"><th style="padding:2px 3px;width:18px">#</th><th style="padding:2px 3px;text-align:right">الصنف</th><th style="padding:2px 3px;width:34px">كمية</th></tr></thead><tbody>'+rows+'</tbody></table>';
-const tot=(p.tot&&d.items)?('<div style="text-align:left;font-size:'+(base*0.85)+'px;font-weight:900;margin-top:3px">الإجمالي: '+fmtN((d.items||[]).reduce(function(a,b){return a+(b.qty||0)},0))+' قطعة</div>'):'';
-const sign=p.sign?('<div style="display:flex;justify-content:space-between;margin-top:'+(8*scale)+'px;font-size:'+(base*0.8)+'px"><div style="border-top:1px solid #000;padding-top:2px;width:'+(W*0.35)+'px;text-align:center">توقيع المستلم</div><div style="border-top:1px solid #000;padding-top:2px;width:'+(W*0.35)+'px;text-align:center">توقيع الشركة</div></div>'):'';
-return '<div style="direction:rtl;font-family:Tajawal,Arial,sans-serif;color:#000;background:#fff;padding:'+(p.margin)+'mm;width:'+(W)+'mm'+((_wbpDims(p)[1])?(';height:'+_wbpDims(p)[1]+'mm;overflow:hidden'):'')+';box-sizing:border-box">'+head+meta+cliBlock+tbl+tot+sign+'</div>'}
+// محرك واحد لقالي «ليبل شحن» و«حراري» — الشكل (نمط/إطار/خط/حشوة/محاذاة) والمعلومات (ما يظهر) من إعدادات القالب.
+// «ليبل»: مضغوط لليبل اللاصق — كتلة المعلومات بجانب QR في صف واحد وجدول صغير وتذييل بسطر.
+// «حراري»: صفوف متراضة مناسبة للرول الحراري
+function _wbTplHtml(d,W,H,p,lay){
+var s=ls(),tk=s.template||'classic',t=TP[tk];
+var isL=(lay==='label');
+var f=(parseFloat(p.fs)||100)/100;var base=(isL?9:10)*f;
+var pad=parseFloat(p.pad);if(!isFinite(pad))pad=2;var rad=Math.max(0,parseFloat(p.radius)||0);
+var st=p.style||'lines';var boxed=(st==='boxes'),plain=(st==='plain');
+var al=(p.align==='center')?'center':'right';var bd='1px solid #000';
+var box=boxed?('border:'+bd+';border-radius:4px;padding:3px 5px;'):(plain?'padding:1px 0;':('border-bottom:'+bd+';padding:2px 3px;'));
+var boxT=boxed?('border:'+bd+';border-radius:4px;padding:1px 3px;'):(plain?'':('border-bottom:'+bd+';'));
+var bp=function(k){return (base*k).toFixed(1)+'px'};
+var esc=function(x){return _ddEsc(x==null?'':x)};
+var its=(d.items||[]);var totQty=its.reduce(function(a,i){return a+(i.qty||0)},0);
+var out='<div style="width:'+W+'mm;'+(H>0?('height:'+H+'mm;overflow:hidden;'):'')+'box-sizing:border-box;background:#fff;color:#000;direction:rtl;font-family:Tajawal,Arial,sans-serif;text-align:'+al+';padding:'+pad+'mm;'+(p.border?('border:'+bd+';border-radius:'+rad+'px;'):'')+'">';
+var hdrType=p.hdr||'compact';
+var qr=(p.qr&&d.number)?mkQR(d.number,4):'';var qs=Math.max(6,parseFloat(p.qrSize)||14);
+var logo=s.logo?('<img src="'+s.logo+'" style="max-height:'+(18*f)+'px;max-width:'+(34*f)+'px;object-fit:contain;flex:none">'):'';
+var qrBl=qr?('<div style="flex:none;text-align:center"><img src="'+qr+'" style="width:'+qs+'mm;height:'+qs+'mm;display:block">'+(p.meta?'':'<div dir="ltr" style="font-family:monospace;font-weight:800;font-size:'+bp(0.72)+';letter-spacing:1px">'+esc(d.number)+'</div>')+'</div>'):'';
+// ===== كتلة المعلومات: الشركة + العنوان/الرقم + العميل =====
+var info='';
+if(hdrType==='compact')info+='<div style="font-size:'+bp(0.95)+';font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.companyName||'')+(s.phone?' <span dir="ltr" style="font-weight:400;font-size:'+bp(0.75)+'">'+esc(s.phone)+'</span>':'')+'</div>';
+if(p.meta)info+='<div style="font-size:'+bp(0.8)+';color:#333">'+(hdrType==='off'?'<b>بوليصة شحن</b> · ':'')+'رقم <b dir="ltr">'+esc(d.number)+'</b> — '+fmtD(d.date)+'</div>';
+if(p.client)info+='<div style="font-size:'+bp(1.3)+';font-weight:900;line-height:1.25">'+esc(d.clientName||'—')+'</div>';
+if(p.phone&&d.phone)info+='<div style="font-size:'+bp(0.9)+';font-weight:700" dir="ltr">'+esc(d.phone)+'</div>';
+if(p.address&&d.address)info+='<div style="font-size:'+bp(0.8)+';line-height:1.35">'+esc(d.address)+'</div>';
+if(p.supply&&d.supplyNumber)info+='<div style="font-size:'+bp(0.75)+'">أمر توريد: <b dir="ltr">'+esc(d.supplyNumber)+'</b></div>';
+var fullHdr='';if(hdrType==='full'){const hf=s.headingFont||'Tajawal',bf=s.bodyFont||'Tajawal',dk=!!t.dk;fullHdr=buildCompanyHeader(t,s,hf,bf,(s.headingSize||22)*f,(s.bodySize||13)*f,dk?'#ffffff':t.txC,dk?'rgba(255,255,255,.7)':t.txL,dk?'rgba(255,255,255,.5)':t.txM)}
+if(hdrType==='full')out+='<div style="'+box+'">'+fullHdr+'</div>';
+if(isL){
+// ليبل: الهيدر الكامل (إن طُلب) فوق، ثم كتلة المعلومات بجانب QR في صف واحد
+if(info||qr)out+='<div style="'+box+'"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><div style="flex:1;min-width:0">'+info+'</div>'+qrBl+'</div></div>'}
+else{
+// حراري: هيدر مضغوط (الاسم + الهاتف + QR) ثم العنوان/الرقم ثم العميل
+if(hdrType==='compact')out+='<div style="'+box+'"><div style="display:flex;align-items:center;justify-content:space-between;gap:5px">'+info.slice(0,info.indexOf('</div>')+6)+logo+qrBl+'</div></div>';
+var rest=hdrType==='compact'?info.slice(info.indexOf('</div>')+6):info;
+if(hdrType!=='compact'&&qr){out+='<div style="'+box+'"><div style="display:flex;align-items:center;justify-content:space-between;gap:5px">'+rest+qrBl+'</div></div>';rest=''}
+else if(rest)out+='<div style="margin-top:3px;'+box+'">'+rest+'</div>';
+}
+// ===== الأصناف =====
+if(p.items){var mx=Math.max(0,parseInt(p.itemsMax)||0);var show=mx>0?its.slice(0,mx):its;
+var cs=!!p.colSize&&d.showSize!==false,cc=!!p.colColor&&d.showColor!==false,ex=(d.extraCols||[]);
+var cp=isL?'1px 3px':'2px 3px';var cf=isL?0.78:0.88,hf2=isL?0.72:0.8;
+var cell='padding:'+cp+';font-size:'+bp(cf)+';';
+var thh=function(txt,ta){return '<th style="'+(plain?'':'border-bottom:'+bd+';')+'padding:'+cp+';font-size:'+bp(hf2)+';font-weight:800;text-align:'+ta+'">'+txt+'</th>'};
+var rows=show.map(function(it,i){return '<tr'+((boxed&&i%2)?' style="background:#f4f5f7"':'')+'><td style="'+cell+'text-align:center">'+(i+1)+'</td><td style="'+cell+'font-weight:700;text-align:right">'+esc(it.name)+'</td>'+(cs?('<td style="'+cell+'text-align:center">'+esc(it.size||'—')+'</td>'):'')+(cc?('<td style="'+cell+'text-align:center">'+esc(it.color||'—')+'</td>'):'')+ex.map(function(c){return '<td style="'+cell+'text-align:center">'+esc(((it.extra||{})[c.key])||'—')+'</td>'}).join('')+'<td style="'+cell+'font-weight:800;text-align:center">'+fmtN(it.qty||0)+'</td></tr>'}).join('');
+out+='<table style="width:100%;border-collapse:collapse;margin-top:3px;'+boxT+'"><thead><tr>'+thh('#','center')+thh('الصنف','right')+(cs?thh('المقاس','center'):'')+(cc?thh('اللون','center'):'')+ex.map(function(c){return thh(esc(c.name),'center')}).join('')+thh('الكمية','center')+'</tr></thead><tbody>'+rows+'</tbody></table>';
+if(mx>0&&its.length>mx)out+='<div style="font-size:'+bp(0.7)+';color:#555;margin-top:1px">+'+(its.length-mx)+' أصناف أخرى…</div>'}
+// ===== التواقيع =====
+var signHtml=p.sign?'<div style="display:flex;justify-content:space-between;margin-top:'+(8*f)+'px;font-size:'+bp(0.85)+'"><div style="border-top:1px solid #000;padding-top:2px;width:38%;text-align:center">توقيع المستلم</div><div style="border-top:1px solid #000;padding-top:2px;width:38%;text-align:center">توقيع الشركة</div></div>':'';
+if(isL){
+// ليبل: تذييل بسطر واحد — الملاحظات يميناً والإجمالي يساراً
+var fl='';if(p.notes&&d.notes)fl+='<div style="flex:1;min-width:0;font-size:'+bp(0.75)+';white-space:pre-line"><b>ملاحظات:</b> '+esc(d.notes)+'</div>';
+if(p.tot)fl+='<div style="flex:none;font-size:'+bp(0.85)+';font-weight:900;white-space:nowrap">إجمالي القطع: '+fmtN(totQty)+'</div>';
+if(fl)out+='<div style="margin-top:3px;display:flex;align-items:center;justify-content:space-between;gap:8px;'+(plain?'':('border-top:'+bd+';padding-top:2px;'))+'">'+fl+'</div>';
+if(signHtml)out+=signHtml}
+else{
+if(p.notes&&d.notes)out+='<div style="margin-top:3px;'+box+'font-size:'+bp(0.85)+';white-space:pre-line"><b>ملاحظات:</b> '+esc(d.notes)+'</div>';
+var foot='';if(p.tot)foot+='<div style="font-size:'+bp(0.95)+';font-weight:900">إجمالي القطع: '+fmtN(totQty)+'</div>';
+if(foot||signHtml)out+='<div style="margin-top:3px;'+box+'">'+foot+signHtml+'</div>'}
+return out+'</div>'}
+// الإعدادات الافتراضية لكل قالب (المقاس + الشكل + المعلومات)
+// الإعدادات الافتراضية لكل قالب (المقاس + الشكل + المعلومات)
+function _wbpDefs(){return {
+exact:{size:'a4',w:210,h:297,hdr:60,tbl:75,fs:80,printScale:100,margin:2},
+label:{size:'100x50',w:100,h:50,style:'boxes',border:true,radius:5,fs:100,pad:2,align:'right',hdr:'compact',qr:true,qrSize:14,meta:false,client:true,phone:true,address:true,supply:false,items:true,colSize:true,colColor:true,itemsMax:4,notes:true,tot:true,sign:false},
+thermal:{size:'80xauto',w:80,h:0,style:'lines',border:false,radius:0,fs:100,pad:2,align:'right',hdr:'compact',qr:true,qrSize:14,meta:true,client:true,phone:true,address:true,supply:true,items:true,colSize:true,colColor:true,itemsMax:0,notes:true,tot:true,sign:true}}}
+// القوالب الجاهزة: تضبط القالب + المقاس + الشكل + المعلومات دفعة واحدة (أشكال وأحجام مختلفة)
+function _wbpPresets(){return {
+ship100x50:{lay:'label',size:'100x50',w:100,h:50,style:'boxes',border:true,radius:5,fs:100,pad:2,align:'right',hdr:'compact',qr:true,qrSize:14,meta:false,client:true,phone:true,address:true,supply:false,items:true,colSize:true,colColor:true,itemsMax:4,notes:true,tot:true,sign:false},
+ship100x150:{lay:'label',size:'100x150',w:100,h:150,style:'boxes',border:true,radius:6,fs:135,pad:3,align:'right',hdr:'full',qr:true,qrSize:24,meta:true,client:true,phone:true,address:true,supply:true,items:true,colSize:true,colColor:true,itemsMax:0,notes:true,tot:true,sign:true},
+ship70x40:{lay:'label',size:'70x40',w:70,h:40,style:'plain',border:false,radius:0,fs:90,pad:1,align:'right',hdr:'compact',qr:true,qrSize:11,meta:false,client:true,phone:true,address:false,supply:false,items:true,colSize:false,colColor:false,itemsMax:4,notes:false,tot:true,sign:false},
+thermal80:{lay:'thermal',size:'80xauto',w:80,h:0,style:'lines',border:false,radius:0,fs:100,pad:2,align:'right',hdr:'compact',qr:true,qrSize:14,meta:true,client:true,phone:true,address:true,supply:true,items:true,colSize:true,colColor:true,itemsMax:0,notes:true,tot:true,sign:true},
+thermal58:{lay:'thermal',size:'58xauto',w:58,h:0,style:'plain',border:false,radius:0,fs:100,pad:1,align:'right',hdr:'compact',qr:false,qrSize:12,meta:true,client:true,phone:true,address:true,supply:true,items:true,colSize:false,colColor:false,itemsMax:0,notes:true,tot:true,sign:false},
+a4:{lay:'exact',size:'a4',w:210,h:297,hdr:60,tbl:75,fs:80,printScale:100,margin:2}}}
+// التفضيلات في الذاكرة: {layout, tpl:{exact,label,thermal}} — مع ترحيل الصيغة المسطحة القديمة تلقائياً
+var _wbpP=null,_wbpSaveT=null;
+function _wbpPrefs(){
+var p=(ls().wbpPrefs)||{};var defs=_wbpDefs();
+if(!p.tpl){
+var lay=(p.layout==='label'||p.layout==='thermal')?p.layout:'exact';var t={};
+['size','w','h','hdr','tbl','fs','printScale','margin'].forEach(function(k){if(p[k]!==undefined&&p[k]!=='')t[k]=p[k]});
+if(lay!=='exact'){t.qr=(p.qr!==undefined)?p.qr:defs[lay].qr;t.meta=(p.meta!==undefined)?p.meta:defs[lay].meta;t.sign=(p.sign!==undefined)?p.sign:defs[lay].sign;t.tot=(p.tot!==undefined)?p.tot:defs[lay].tot;t.hdr=p.fullHdr?'full':(p.compact===false?'off':'compact');
+if(lay==='label'){t.hdr='compact';t.qr=true;t.meta=false;t.sign=false}}
+p.tpl={};p.tpl[lay]=t;p.layout=lay}
+var out={layout:(p.layout==='label'||p.layout==='thermal')?p.layout:'exact',tpl:{}};
+['exact','label','thermal'].forEach(function(k){out.tpl[k]=Object.assign({},defs[k],(p.tpl&&p.tpl[k])||{})});
+return out}
+function _wbpPersistNow(){if(_wbpSaveT){clearTimeout(_wbpSaveT);_wbpSaveT=null}if(!_wbpP)return;try{var s=ls();s.wbpPrefs=JSON.parse(JSON.stringify(_wbpP));sv(K.s,s)}catch(e){}}
+function _wbpPersist(){if(_wbpSaveT)clearTimeout(_wbpSaveT);_wbpSaveT=setTimeout(_wbpPersistNow,400)}
+// قراءة النموذج → إعدادات القالب النشط (يُقرأ عند كل تعديل فيتحدّث القالب السابق قبل التبديل)
+function _wbpRead(){var t=_wbpP.tpl[_wbpP.layout];var g=function(id){var e=document.getElementById(id);return e?e.value:''};var c=function(id,dv){var e=document.getElementById(id);return e?e.checked:dv};
+var sz=g('wbpSize');if(sz)t.size=sz;
+if(t.size==='custom'){if(g('wbpW'))t.w=g('wbpW');if(g('wbpH')!=='')t.h=g('wbpH')}
+if(_wbpP.layout==='exact'){t.hdr=g('wbpHdr')||t.hdr;t.tbl=g('wbpTbl')||t.tbl;t.fs=g('wbpFs')||t.fs;t.printScale=g('wbpPrintScale')||t.printScale;if(g('wbpMargin')!=='')t.margin=g('wbpMargin')}
+else{if(g('wbpStyle'))t.style=g('wbpStyle');if(g('wbpFsT'))t.fs=g('wbpFsT');t.border=c('wbpBorder',true);if(g('wbpRadius')!=='')t.radius=g('wbpRadius');if(g('wbpPad')!=='')t.pad=g('wbpPad');if(g('wbpAlign'))t.align=g('wbpAlign');if(g('wbpHdrStyle'))t.hdr=g('wbpHdrStyle');
+t.qr=c('wbpQr',true);if(g('wbpQrSize'))t.qrSize=g('wbpQrSize');t.meta=c('wbpMeta',true);t.client=c('wbpClient',true);t.phone=c('wbpPhone',true);t.address=c('wbpAddress',true);t.supply=c('wbpSupply',true);
+t.items=c('wbpItems',true);t.colSize=c('wbpColSize',true);t.colColor=c('wbpColColor',true);if(g('wbpItemsMax')!=='')t.itemsMax=g('wbpItemsMax');t.notes=c('wbpNotes',true);t.tot=c('wbpShowTot',true);t.sign=c('wbpShowSign',true)}
+return t}
+function _wbpSet(){if(!_wbpP)_wbpP=_wbpPrefs();return _wbpRead()}
+// توافق: بناء قالب «ليبل/حراري» من إعدادات النموذج
+function _wbpBuild(p){var t=p||_wbpSet();var lay=((_wbpP&&_wbpP.layout)||'thermal');if(lay==='exact')lay='thermal';var dims=_wbpDims(t);return _wbTplHtml(_wbpCurDoc(),dims[0],dims[1],t,lay)}
+// إعدادات القالب → النموذج
+function _wbpFill(t){var g=function(id,v){var e=document.getElementById(id);if(e&&v!==undefined&&v!==null&&v!=='')e.value=v};var k=function(id,v){var e=document.getElementById(id);if(e)e.checked=!!v};
+g('wbpSize',t.size);g('wbpW',t.w);g('wbpH',t.h);g('wbpHdr',t.hdr);g('wbpTbl',t.tbl);g('wbpFs',t.fs);g('wbpPrintScale',t.printScale);g('wbpMargin',t.margin);
+g('wbpStyle',t.style);g('wbpFsT',t.fs);g('wbpRadius',t.radius);g('wbpPad',t.pad);g('wbpAlign',t.align);g('wbpHdrStyle',t.hdr);g('wbpQrSize',t.qrSize);g('wbpItemsMax',t.itemsMax);
+k('wbpBorder',t.border);k('wbpQr',t.qr);k('wbpMeta',t.meta);k('wbpClient',t.client);k('wbpPhone',t.phone);k('wbpAddress',t.address);k('wbpSupply',t.supply);k('wbpItems',t.items);k('wbpColSize',t.colSize);k('wbpColColor',t.colColor);k('wbpNotes',t.notes);k('wbpShowTot',t.tot);k('wbpShowSign',t.sign);
+_wbpLbls()}
+function _wbpLbls(){var v=function(id){var e=document.getElementById(id);return e?e.value:''};var L=function(id,txt){var e=document.getElementById(id);if(e)e.textContent=txt};
+L('wbpHdrLbl',v('wbpHdr')+'%');L('wbpTblLbl',v('wbpTbl')+'%');L('wbpFsLbl',v('wbpFs')+'%');L('wbpPrintScaleLbl',v('wbpPrintScale')+'%');
+L('wbpFsTLbl',v('wbpFsT')+'%');L('wbpPadLbl',v('wbpPad'));L('wbpRadiusLbl',v('wbpRadius'));L('wbpQrSizeLbl',v('wbpQrSize'));
+var im=parseInt(v('wbpItemsMax'))||0;L('wbpItemsMaxLbl',im>0?String(im):'الكل')}
+function _wbpSizeVis(){var v=(document.getElementById('wbpSize')||{}).value;var cust=(v==='custom');var a=document.getElementById('wbpCW'),b=document.getElementById('wbpCH');if(a)a.style.display=cust?'':'none';if(b)b.style.display=cust?'':'none'}
+// لوحات الإعدادات بحسب القالب: «مطابق» منزلقاته الخاصة · «ليبل/حراري» ضبط الشكل والمعلومات
+function _wbpPanels(){var ex=((_wbpP&&_wbpP.layout)||'exact')==='exact';var S=function(id,v){var e=document.getElementById(id);if(e)e.style.display=v};
+S('wbpTplOpts',ex?'none':'');S('wbpExactOpts',ex?'':'none');S('wbpInfoOpts',ex?'none':'');S('wbpInfoHint',ex?'':'none');_wbpSizeVis()}
+function wbpOnSize(){_wbpSizeVis();wbpPrev()}
+function wbpLayoutChange(){
+if(!_wbpP)_wbpP=_wbpPrefs();else _wbpRead();
+var lay=document.getElementById('wbpLayout').value;if(lay!=='label'&&lay!=='thermal')lay='exact';
+_wbpP.layout=lay;_wbpFill(_wbpP.tpl[lay]);_wbpPanels();wbpPrev()}
 function wbpApplyTpl(){
-var v=document.getElementById('wbpTpl').value;if(!v)return;
-var set=function(sz,layout){document.getElementById('wbpSize').value=sz;document.getElementById('wbpLayout').value=layout;wbpOnSize();wbpLayoutChange()};
-if(v==='ship100x50'){set('100x50','label');document.getElementById('wbpShowSign').checked=false;document.getElementById('wbpMeta').checked=false}
-else if(v==='ship100x150'){set('100x150','label');document.getElementById('wbpShowSign').checked=true;document.getElementById('wbpMeta').checked=true}
-else if(v==='thermal80'){set('80xauto','thermal')}
-else if(v==='a4'){set('a4','exact');document.getElementById('wbpShowSign').checked=true;document.getElementById('wbpMeta').checked=true}
-wbpPrev();toast('طُبّق القالب الجاهز ✓','in')}
-function _wbLabelHtml(d,W,H,p){
-const s=ls();const sc=Math.min(1,(W/100));
-const qr=mkQR(d.number,4);
-const items=(d.items||[]);
-const totQty=items.reduce(function(a,i){return a+(i.qty||0)},0);
-const maxItems=Math.min(items.length,4);
-let rows='';
-for(var i=0;i<maxItems;i++){var it=items[i];
-rows+='<div style="display:flex;justify-content:space-between;font-size:'+(8*sc)+'px;border-bottom:1px dotted #999;padding:1px 0"><span style="font-weight:700">'+it.name+(it.size?(' ('+it.size+')'):'')+'</span><b>×'+fmtN(it.qty||0)+'</b></div>'}
-if(items.length>maxItems)rows+='<div style="font-size:'+(7.5*sc)+'px;color:#555">+'+(items.length-maxItems)+' أصناف أخرى…</div>';
-var notes=(d.notes)?('<div style="margin-top:3px;font-size:'+(7.5*sc)+'px;color:#333;white-space:pre-line">📝 '+d.notes+'</div>'):'';
-return '<div style="direction:rtl;background:#fff;color:#000;box-sizing:border-box;font-family:Tajawal,Arial,sans-serif">'+
-'<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #000;padding-bottom:2px;margin-bottom:3px">'+
-'<div><div style="font-size:'+(9.5*sc)+'px;font-weight:900">'+(s.companyName||'')+'</div>'+(s.phone?'<div style="font-size:'+(7*sc)+'px">'+s.phone+'</div>':'')+'</div>'+
-(qr?'<img src="'+qr+'" style="width:'+(16*sc)+'mm;height:'+(16*sc)+'mm">':'')+'</div>'+
-'<div style="font-size:'+(11*sc)+'px;font-weight:900;margin-bottom:2px">'+(d.clientName||'')+'</div>'+(d.phone?'<div style="font-size:'+(8.5*sc)+'px" dir="ltr;text-align:right">📞 '+d.phone+'</div>':'')+(d.address?'<div style="font-size:'+(7.5*sc)+'px;color:#333;margin-bottom:2px">'+d.address+'</div>':'')+
-'<div style="font-size:'+(8*sc)+'px;font-weight:800;margin:2px 0;border-bottom:1px dashed #999;padding-bottom:1px">بوليصة: '+d.number+' — '+fmtN(totQty)+' قطعة</div>'+
-'<div style="border:1px solid #000;border-radius:3px;padding:2px 3px">'+rows+'</div>'+notes+'</div>'}
-
-function wbpPrev(){const p=_wbpSet();const box=document.getElementById('wbpPrev');if(!box)return;
-const dims=_wbpDims(p);const W=dims[0],H=dims[1];
-const z=parseFloat((document.getElementById('wbpZoom')||{}).value)||0.5;
-var lbl=document.getElementById('wbpPrevLbl');if(lbl)lbl.textContent='معاينة طبق الأصل — '+(p.layout==='exact'?'مطابق للمعاينة':'حراري مضغوط')+' — '+(H?('صفحة '+W+'×'+H+'مم'):(W+'مم بطول تلقائي'))+' — حجم الطباعة '+((p.printScale||100))+'%';
-var inner=(p.layout==='label')?_wbLabelHtml(_wbpCurDoc(),W,H,p):(p.layout==='exact')?_wbExactFit(Object.assign({},_wbpCurDoc(),{notes:((_pvCurDoc||{}).id)?(ld(K.wb).find(function(x){return x.id===_pvCurDoc.id})||{}).notes:''}),W,H,p):_wbpBuild(p);
-box.innerHTML='<div style="width:'+(W*z).toFixed(1)+'mm;'+(H?('height:'+(H*z).toFixed(1)+'mm;overflow:hidden;'):'')+'background:#fff;border:1px solid #bbb;box-shadow:0 2px 12px rgba(0,0,0,.18);position:relative;overflow:hidden;flex:none">'+
-'<div style="background:#fff;direction:rtl">'+inner+'</div>'+
-'<div style="position:absolute;bottom:0;left:0;right:0;font-size:6pt;color:#999;text-align:center;pointer-events:none">'+W+(H?('×'+H):'×تلقائي')+' مم</div>'+
-'</div>'}
-function wbpOpenPrint(){try{const p=(ls().wbpPrefs)||{};if(p.size)document.getElementById('wbpSize').value=p.size;if(p.w)document.getElementById('wbpW').value=p.w;if(p.h)document.getElementById('wbpH').value=p.h;if(p.hdr)document.getElementById('wbpHdr').value=p.hdr;if(p.tbl)document.getElementById('wbpTbl').value=p.tbl;if(p.fs)document.getElementById('wbpFs').value=p.fs;if(p.printScale)document.getElementById('wbpPrintScale').value=p.printScale;var _psL=document.getElementById('wbpPrintScaleLbl');if(_psL)_psL.textContent=p.printScale+'%';if(p.margin!==undefined)document.getElementById('wbpMargin').value=p.margin;if(p.qr!==undefined)document.getElementById('wbpShowQr').checked=p.qr;if(p.compact!==undefined)document.getElementById('wbpCompactHdr').checked=p.compact;if(p.fullHdr!==undefined)document.getElementById('wbpFullHdr').checked=p.fullHdr;if(p.meta!==undefined)document.getElementById('wbpMeta').checked=p.meta;if(p.sign!==undefined)document.getElementById('wbpShowSign').checked=p.sign;if(p.tot!==undefined)document.getElementById('wbpShowTot').checked=p.tot;if(p.layout)document.getElementById('wbpLayout').value=p.layout}catch(e){}
-wbpOnSize();
+var v=document.getElementById('wbpTpl').value;var all=_wbpPresets();if(!v||!all[v])return;
+var pr=all[v];var lay=pr.lay;
+if(!_wbpP)_wbpP=_wbpPrefs();else _wbpRead();
+_wbpP.layout=lay;
+var t=Object.assign({},_wbpDefs()[lay]);Object.keys(pr).forEach(function(k){if(k!=='lay')t[k]=pr[k]});
+_wbpP.tpl[lay]=t;document.getElementById('wbpLayout').value=lay;document.getElementById('wbpTpl').value='';
+_wbpFill(t);_wbpPanels();wbpPrev();_wbpPersistNow();
+toast('طُبّق القالب الجاهز ✓ — يمكنك الآن تعديل شكله ومعلوماته من الإعدادات','in')}
+function wbpOpenPrint(){
+_wbpP=_wbpPrefs();
+try{var lay=_wbpP.layout;document.getElementById('wbpLayout').value=lay;_wbpFill(_wbpP.tpl[lay]);_wbpPanels()}catch(e){}
 try{var _wprn=(_prnSaved()||{})['waybill'];var _wlb=document.getElementById('wbpPrnLbl');if(_wlb)_wlb.textContent=_wprn?('الطابعة المحفوظة: '+_wprn):'لم تُحدد طابعة بعد — ستُختار عند أول طباعة وتُحفظ تلقائياً'}catch(e){}
-wbpLayoutChange();
 om('mWbPrint');setTimeout(wbpPrev,150)}
+// معاينة حية بتكبير حقيقي (scale) — نفس مولّد الطباعة تماماً
+function wbpPrev(){
+if(!_wbpP)_wbpP=_wbpPrefs();
+var t=_wbpRead();_wbpLbls();_wbpPersist();
+var box=document.getElementById('wbpPrev');if(!box)return;
+var d=_wbpCurDoc();
+if(!d){box.innerHTML='<div style="color:#888;font-size:12px;padding:24px">لا توجد بوليصة بعد — أنشئ بوليصة شحن أولاً</div>';var e0=document.getElementById('wbpPrevLbl');if(e0)e0.textContent='معاينة';return}
+var dims=_wbpDims(t);var W=dims[0],H=dims[1];var lay=_wbpP.layout;
+var z=parseFloat((document.getElementById('wbpZoom')||{}).value)||0.5;
+var inner=(lay==='exact')?_wbExactFit(d,W,H,t):_wbTplHtml(d,W,H,t,lay);
+var lbl=document.getElementById('wbpPrevLbl');if(lbl)lbl.textContent=(lay==='exact'?'مطابق للمعاينة':(lay==='label'?'ليبل شحن':'حراري'))+' — '+(H?(W+'×'+H+' مم'):(W+' مم · طول تلقائي'))+(lay==='exact'?(' · حجم الطباعة '+(t.printScale||100)+'%'):(' · '+({lines:'كلاسيكي',boxes:'مربعات',plain:'بسيط'}[t.style]||'')));
+var wrap=document.createElement('div');
+wrap.style.cssText='position:relative;overflow:hidden;flex:none;width:'+(W*z).toFixed(2)+'mm;'+(H>0?('height:'+(H*z).toFixed(2)+'mm;'):'');
+var inn=document.createElement('div');inn.style.cssText='position:absolute;top:0;right:0;transform:scale('+z+');transform-origin:top right;background:#fff;direction:rtl;width:'+W+'mm;box-shadow:0 1px 8px rgba(0,0,0,.25)';inn.innerHTML=inner;
+wrap.appendChild(inn);box.innerHTML='';box.appendChild(wrap);
+if(!(H>0))wrap.style.height=Math.ceil(inn.offsetHeight*z+2)+'px'}
+function _wbpPrintHtml(inner){var assetsDir=location.href.replace(/[^\/]*$/,'')+'assets/';return '<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>بوليصة شحن</title><base href="'+assetsDir+'"><link href="fonts/google-fonts.css" rel="stylesheet"><style>*{margin:0;padding:0;box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;overflow:hidden}body{font-family:\'Tajawal\',Arial,sans-serif}</style></head><body>'+inner+'</body></html>'}
 async function wbpPrintNow(){
-const p=_wbpSet();try{const s=ls();s.wbpPrefs=p;sv(K.s,s)}catch(e){}
-const dims=_wbpDims(p);const W=dims[0],H=dims[1];
-const pageW=W,pageH=H,pageAuto=(H<=0);
-const _api=_prnApi();
-// الحل الجذري للطباعة الفارغة: المخططان «مطابق للمعاينة بالضبط» و«ليبل» يُطبعان من لقطة بكسلية
-// عالية الدقة (~288dpi) تُلتقط من نفس محرك المعاينة والخطوط — تُطبع كصورة بأبعاد الصفحة بالضبط،
-// بلا CSS طباعة ولا تحويلات scale ولا انتظار خطوط: الورق يطابق المعاينة بكسلاً ببكسل
-if((p.layout==='exact'||p.layout==='label')&&_api&&_api.snapshot&&H>0&&_wbpCurDoc()){
-const d=Object.assign({},_wbpCurDoc(),{notes:((_pvCurDoc||{}).id)?(ld(K.wb).find(function(x){return x.id===_pvCurDoc.id})||{}).notes:''});
-let inner=(p.layout==='label')?_wbLabelHtml(d,W,H,p):_wbExactFit(d,W,H,p);
-const assetsDir=location.href.replace(/[^\/]*$/,'')+'assets/';
-const html='<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>بوليصة شحن</title><base href="'+assetsDir+'"><link href="fonts/google-fonts.css" rel="stylesheet"><style>*{margin:0;padding:0;box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;overflow:hidden}body{font-family:\'Tajawal\',sans-serif}</style></head><body>'+inner+'</body></html>';
+if(!_wbpP)_wbpP=_wbpPrefs();var t=_wbpRead();_wbpLbls();_wbpPersistNow();
+var d=_wbpCurDoc();if(!d){toast('لا توجد بوليصة لطباعتها','er');return}
+var dims=_wbpDims(t);var W=dims[0],H=dims[1];var lay=_wbpP.layout;
+var inner=(lay==='exact')?_wbExactFit(d,W,H,t):_wbTplHtml(d,W,H,t,lay);
+var api=_prnApi();
+// الطباعة من لقطة عالية الدقة (~288dpi) لكل القوالب: نفس محرك المعاينة والخطوط → الورق يطابق المعاينة بكسلاً ببكسل.
+// الطول التلقائي يُقاس داخل نافذة الالتقاط نفسها
+if(api&&api.snapshot){
 toast('جارٍ تحضير طباعة مطابقة للمعاينة…','in');
-let snap=null;
-try{snap=await _api.snapshot({html:html,wmm:W,hmm:H,baseHref:location.href,dpi:3})}catch(e){}
-if(snap&&snap.ok&&snap.b64){
-await pqPrint({ctx:'waybill',body:'<img src="data:image/png;base64,'+snap.b64+'" style="display:block;width:'+W+'mm;height:'+H+'mm;object-fit:fill">',pageWmm:pageW,pageHmm:pageH,marginMode:'none'});
-cm('mWbPrint');return}
-toast('تعذر التقاط اللقطة — سيُستخدم مسار الطباعة المباشر','er');
-}
-let css,inner;
-if(p.layout==='exact'||p.layout==='label'){
-css='@page{size:'+W+'mm'+(H?(' '+H+'mm'):'')+';margin:0}';
-inner=(p.layout==='label')?_wbLabelHtml(_wbpCurDoc(),W,H,p):_wbExactFit(_wbpCurDoc(),W,H,p);
-}else{
-css='@page{size:'+W+'mm'+(H?(' '+H+'mm'):'')+';margin:0}';
-inner=_wbpBuild(p);
-}
-const assetsDir=location.href.replace(/[^\/]*$/,'')+'assets/';
-const html='<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>بوليصة شحن</title><base href="'+assetsDir+'"><link href="fonts/google-fonts.css" rel="stylesheet"><style>'+css+'*{margin:0;padding:0;box-sizing:border-box}body{margin:0;background:#fff}@media screen{body{padding:8mm;background:#555;display:flex;justify-content:center}}</style></head><body>'+inner+'</body></html>';
-await pqPrint({ctx:'waybill',html:html,pageWmm:pageW,pageHmm:pageH,pageAuto:pageAuto,scaleFactor:(p.layout==='exact'?1:(parseFloat(p.printScale)/100))});
+var snap=null;try{snap=await api.snapshot({html:_wbpPrintHtml(inner),wmm:W,hmm:H,baseHref:location.href,dpi:3})}catch(e){}
+if(snap&&snap.ok&&snap.b64){var pH=(H>0)?H:(snap.hmm||0);if(snap.dry&&!(pH>0))pH=100;
+if(pH>0){await pqPrint({ctx:'waybill',body:'<img src="data:image/png;base64,'+snap.b64+'" style="display:block;width:'+W+'mm;height:'+pH+'mm;object-fit:fill">',pageWmm:W,pageHmm:pH,marginMode:'none'});cm('mWbPrint');return}}
+if(!snap||!snap.dry)toast('تعذر التقاط اللقطة — سيُستخدم مسار الطباعة المباشر','er')}
+var css='@page{size:'+W+'mm'+(H>0?(' '+H+'mm'):'')+';margin:0}';
+var html='<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>بوليصة شحن</title><link href="fonts/google-fonts.css" rel="stylesheet"><style>'+css+'*{margin:0;padding:0;box-sizing:border-box}body{margin:0;background:#fff;font-family:Tajawal,Arial,sans-serif}</style></head><body>'+inner+'</body></html>';
+await pqPrint({ctx:'waybill',html:html,pageWmm:W,pageHmm:H,pageAuto:(H<=0),marginMode:'none'});
 cm('mWbPrint')}
 
 // ===== محرك PDF للمستندات (html2pdf API — الحزمة المضمونة) =====
@@ -3482,7 +3602,7 @@ document.getElementById('soRecvDate').value=new Date().toISOString().split('T')[
 document.getElementById('soRecvAmount').value='0';
 document.getElementById('soRecvMethod').value='cash';
 document.getElementById('soRecvNote').value='';
-var box=document.getElementById('soRecvInfo');if(box)box.style.display='none';
+var box=document.getElementById('soRecvInfo');if(box)box.style.display='none';var lg0=document.getElementById('soRecvLedger');if(lg0)lg0.style.display='none';soRecvEditMode(true);
 om('mSoRecvPay')}
 function soRecvOnSo(){
 const id=document.getElementById('soRecvSo').value;if(!id)return;
@@ -3493,7 +3613,47 @@ document.getElementById('soRecvClient').textContent=d.clientName||'—';
 document.getElementById('soRecvTotal').textContent=fmtN(total)+' '+((CU[ls().currency]||{}).s||'ر.س');
 document.getElementById('soRecvPaid').textContent=fmtN(paid);
 document.getElementById('soRecvRemain').textContent=fmtN(rem);
+if(_soRecvEditIdx!==null)soRecvCancelEdit();else soRecvLedger(d);
 }
+// ===== سجل دفعات الأمر داخل نافذة «دفعة مستلمة»: العدد وتاريخ كل دفعة + إجراءات =====
+var _soRecvEditIdx=null;
+function _soRecalc(d){const paidNow=(d.payments||[]).reduce(function(a,p){return a+(p.amount||0)},0);d.paidAmount=paidNow;d.paymentStatus=paidNow<=0?null:(paidNow>=(d.totalAmount||0)?'complete':'partial_paid')}
+function soRecvLedger(d){
+const el=document.getElementById('soRecvLedger');if(!el)return;const cu=((CU[ls().currency]||{}).s)||'ر.س';const pays=(d.payments||[]);
+el.style.display='';
+if(!pays.length){document.getElementById('soRecvCnt').textContent='0';document.getElementById('soRecvSum').textContent='0 '+cu;
+document.getElementById('soRecvTb').innerHTML='<tr><td colspan="6" style="text-align:center;padding:14px;color:var(--t3);font-size:11.5px">لا توجد دفعات مسجلة لهذا الأمر بعد — أول دفعة تُسجَّل بالنموذج بالأسفل</td></tr>';return}
+const sum=pays.reduce(function(a,p){return a+(p.amount||0)},0);
+document.getElementById('soRecvCnt').textContent=String(pays.length);
+document.getElementById('soRecvSum').textContent=fmtN(sum)+' '+cu;
+document.getElementById('soRecvTb').innerHTML=pays.map(function(p,i){const m=FIN_METH[p.method]||p.method||'—';const ed=(_soRecvEditIdx===i);
+return '<tr style="'+(ed?'background:var(--acc2)':'')+'"><td style="text-align:center;color:var(--t3)">'+(i+1)+'</td><td style="white-space:nowrap;font-weight:700">'+((p.date&&fmtD(p.date))||'—')+'</td><td style="font-weight:800;color:#25d366;white-space:nowrap">'+fmtN(p.amount||0)+' '+cu+'</td><td style="font-size:11.5px">'+m+'</td><td style="font-size:11.5px;color:var(--t2)">'+_ddEsc(p.note||'—')+'</td><td style="white-space:nowrap;text-align:center">' +
+'<button class="btn btn-w btn-xs" style="padding:2px 6px;margin-left:3px" title="إيصال لهذه الدفعة" onclick="soRecvRcpt('+i+')"><i class="fas fa-receipt" style="font-size:9px"></i></button>' +
+'<button class="btn btn-s btn-xs" style="padding:2px 6px;margin-left:3px" title="تعديل الدفعة" onclick="soRecvEdit('+i+')"><i class="fas fa-pen" style="font-size:9px"></i></button>' +
+'<button class="btn btn-d btn-xs" style="padding:2px 6px" title="حذف الدفعة" onclick="soRecvDel('+i+')"><i class="fas fa-trash" style="font-size:9px"></i></button></td></tr>'}).join('')}
+// وضع التعديل: عنوان النافذة وزر الحفظ
+function soRecvEditMode(off){var t=document.getElementById('mSoRecvPayTitle'),b=document.getElementById('soRecvSaveBtn'),c=document.getElementById('soRecvCancelEdit');
+if(off){_soRecvEditIdx=null;if(t)t.textContent='دفعة مستلمة — أمر توريد';if(b)b.innerHTML='<i class="fas fa-save"></i>حفظ الدفعة المستلمة';if(c)c.style.display='none'}
+else{if(t)t.textContent='تعديل دفعة مستلمة';if(b)b.innerHTML='<i class="fas fa-pen"></i>تحديث الدفعة';if(c)c.style.display=''}}
+function soRecvEdit(idx){const id=document.getElementById('soRecvSo').value;const d=ld(K.so).find(function(x){return x.id===id});if(!d||!(d.payments||[])[idx])return;const p=d.payments[idx];
+_soRecvEditIdx=idx;soRecvEditMode(false);
+document.getElementById('soRecvAmount').value=p.amount||0;document.getElementById('soRecvDate').value=p.date||new Date().toISOString().split('T')[0];document.getElementById('soRecvMethod').value=p.method||'cash';document.getElementById('soRecvNote').value=p.note||'';
+soRecvLedger(d);document.getElementById('soRecvAmount').focus()}
+function soRecvCancelEdit(){soRecvEditMode(true);document.getElementById('soRecvAmount').value='0';document.getElementById('soRecvNote').value='';document.getElementById('soRecvDate').value=new Date().toISOString().split('T')[0];var id=document.getElementById('soRecvSo').value;var d=ld(K.so).find(function(x){return x.id===id});if(d)soRecvLedger(d)}
+function soRecvDel(idx){const id=document.getElementById('soRecvSo').value;const d=ld(K.so).find(function(x){return x.id===id});if(!d||!(d.payments||[])[idx])return;const p=d.payments[idx];
+document.getElementById('coMsg').innerHTML='حذف الدفعة رقم '+(idx+1)+' ('+fmtN(p.amount||0)+' — '+((p.date&&fmtD(p.date))||'')+')؟ سيُعاد حساب حالة الدفع لأمر التوريد.';
+document.getElementById('coBtn').textContent='حذف';
+document.getElementById('coBtn').onclick=function(){cm('mCo');const sos=ld(K.so);const i=sos.findIndex(function(x){return x.id===id});if(i<0)return;const d2=sos[i];(d2.payments=d2.payments||[]).splice(idx,1);_soRecalc(d2);sos[i]=d2;sv(K.so,sos);
+if(_soRecvEditIdx===idx)soRecvCancelEdit();else{if(_soRecvEditIdx!==null&&_soRecvEditIdx>idx)_soRecvEditIdx--;soRecvLedger(d2)}
+try{rSoRecvL()}catch(e){}try{rSoL()}catch(e){}toast('حُذفت الدفعة المستلمة','ok')};
+om('mCo')}
+// كشف حساب الأمر: عرض / طباعة مباشرة / واتساب (نفس محرك كشف الدفعات المستلمة)
+function soRecvStmt(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}openSoOrderStmt(id)}
+function soRecvStmtPrint(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}const data=_soBuildOrderStmt(id);if(!data){toast('لا توجد بيانات','er');return}_soStmtData=data;soStmtPrint()}
+function soRecvStmtWA(){const id=document.getElementById('soRecvSo').value;if(!id){toast('اختر أمر التوريد أولاً','er');return}const data=_soBuildOrderStmt(id);if(!data){toast('لا توجد بيانات','er');return}_soStmtData=data;soStmtWA()}
+// إيصال استلام لهذه الدفعة: يفتح نموذج الإيصال معبأً (الأمر + المبلغ + الدفعة) فوق النافذة الحالية
+function soRecvRcpt(idx){const id=document.getElementById('soRecvSo').value;const d=ld(K.so).find(function(x){return x.id===id});if(!d||!(d.payments||[])[idx])return;const p=d.payments[idx];
+openRcpt();document.getElementById('rcptso').value=id;onRcptSo();_rcptFillPay(id,p);document.getElementById('rcpttitle').value='إيصال استلام دفعة — '+d.number}
 // ===== سجل الدفعات المستلمة (أوامر التوريد) =====
 function _soRecvAll(){
 const out=[];
@@ -3623,13 +3783,14 @@ const d=sos[i2];
 const amt=parseFloat(document.getElementById('soRecvAmount').value)||0;
 if(amt<=0){toast('أدخل مبلغاً أكبر من صفر','er');return}
 d.payments=d.payments||[];
-d.payments.push({date:document.getElementById('soRecvDate').value||new Date().toISOString().split('T')[0],amount:amt,method:document.getElementById('soRecvMethod').value,note:(document.getElementById('soRecvNote').value||'').trim(),received:true,at:Date.now()});
-const paidNow=d.payments.reduce(function(a,p){return a+(p.amount||0)},0);
-d.paidAmount=paidNow;
-d.paymentStatus=(paidNow>=(d.totalAmount||0))?'complete':'partial_paid';
-sos[i2]=d;sv(K.so,sos);
-cm('mSoRecvPay');try{rSoL()}catch(e){};try{rSoRecvL()}catch(e){}
-toast('تمت إضافة الدفعة المستلمة لأمر التوريد '+d.number+' ✓','ok')}
+// وضع التعديل: تحديث الدفعة المحددة بدل إضافة دفعة جديدة
+const isEdit=(_soRecvEditIdx!==null&&!!d.payments[_soRecvEditIdx]);
+if(isEdit){const p=d.payments[_soRecvEditIdx];p.date=document.getElementById('soRecvDate').value||p.date;p.amount=amt;p.method=document.getElementById('soRecvMethod').value;p.note=(document.getElementById('soRecvNote').value||'').trim()}
+else{d.payments.push({date:document.getElementById('soRecvDate').value||new Date().toISOString().split('T')[0],amount:amt,method:document.getElementById('soRecvMethod').value,note:(document.getElementById('soRecvNote').value||'').trim(),received:true,at:Date.now()})}
+_soRecalc(d);
+sos[i2]=d;sv(K.so,sos);try{rSoL()}catch(e){};try{rSoRecvL()}catch(e){}
+if(isEdit){soRecvCancelEdit();toast('حُدِّثت الدفعة المستلمة لأمر التوريد '+d.number+' ✓','ok');return}
+cm('mSoRecvPay');toast('تمت إضافة الدفعة المستلمة لأمر التوريد '+d.number+' ✓','ok')}
 
 function soPayFor(id){_soPayTargetId=id;_rdrPayInsts();om('mSoPay')}
 function toggleSoStatus(id){const sos=ld(K.so);const d=sos.find(x=>x.id===id);if(!d)return;const order=['working','suspended','delivered'];const ix=order.indexOf(d.status||'working');d.status=order[(ix+1)%order.length];if(d.status==='suspended'&&!d.suspendReason)d.suspendReason='';sv(K.so,sos);rSoL();toast('حالة التوريد: '+(SO_ST[d.status]||{}).l,'ok')}
@@ -4901,6 +5062,7 @@ ${qr?`<img src="${qr}" style="width:90px;height:90px">`:''}
 <table style="width:100%;border-collapse:collapse;margin:10px 0"><thead><tr><th style="background:${t.thBg};padding:6px 8px;font-size:10px;font-weight:700;text-align:center;border-bottom:2px solid ${t.thBd}">#</th><th style="background:${t.thBg};padding:6px 8px;font-size:10px;font-weight:700;text-align:right;border-bottom:2px solid ${t.thBd}">المنتج</th>${d.showSize!==false?'<th style="background:'+t.thBg+';padding:6px 8px;font-size:10px;font-weight:700;text-align:center;border-bottom:2px solid '+t.thBd+'">المقاس</th>':''}${d.showColor!==false?'<th style="background:'+t.thBg+';padding:6px 8px;font-size:10px;font-weight:700;text-align:center;border-bottom:2px solid '+t.thBd+'">اللون</th>':''}${(d.extraCols||[]).map(function(cc){return '<th style="background:'+t.thBg+';padding:6px 8px;font-size:10px;font-weight:700;text-align:center;border-bottom:2px solid '+t.thBd+'">'+cc.name+'</th>'}).join('')}<th style="background:${t.thBg};padding:6px 8px;font-size:10px;font-weight:700;text-align:left;border-bottom:2px solid ${t.thBd}">الكمية المشحونة</th></tr></thead><tbody>
 ${(d.items||[]).map((it,i)=>`<tr style="background:${i%2?t.bgA:'transparent'}"><td style="padding:6px 8px;font-size:${bsT}px;text-align:center;color:${txM}">${i+1}</td><td style="padding:6px 8px;font-size:${bsT}px;font-weight:700">${it.name}</td>${d.showSize!==false?'<td style="padding:6px 8px;font-size:'+bsT+'px;text-align:center">'+(it.size||'—')+'</td>':''}${d.showColor!==false?'<td style="padding:6px 8px;font-size:'+bsT+'px;text-align:center">'+(it.color||'—')+'</td>':''}${(d.extraCols||[]).map(function(cc){return '<td style="padding:6px 8px;font-size:'+bsT+'px;text-align:center">'+(((it.extra||{})[cc.key])||'—')+'</td>'}).join('')}<td style="padding:6px 8px;font-size:${bsT}px;text-align:left;font-weight:800">${fmtN(it.qty||0)}</td></tr>`).join('')}
 </tbody></table>
+${d.notes?`<div style="margin-top:12px;padding:8px 10px;background:${t.bgA};border-radius:5px;font-size:${bs}px;color:${txL};white-space:pre-line"><strong style="color:${t.txC}">ملاحظات:</strong> ${d.notes}</div>`:''}
 <div style="margin-top:36px;display:flex;justify-content:space-between;align-items:flex-end"><div style="text-align:center"><div style="border-top:1px solid ${t.bdr};padding-top:5px;font-size:${bs}px;color:${t.txM};width:160px">توقيع المستلم</div></div><div style="text-align:center"><div style="border-top:1px solid ${t.bdr};padding-top:5px;font-size:${bs}px;color:${t.txM};width:160px">توقيع ${s.companyName||'الشركة'}</div></div></div></div>`}
 function vWb(id){const d=ld(K.wb).find(function(x){return x.id===id});if(!d)return;
 document.getElementById('pvC').innerHTML=_wbDocHtml(d,1,1,1);
