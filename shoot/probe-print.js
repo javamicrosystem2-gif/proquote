@@ -191,6 +191,15 @@ async function run() {
     t = await js("(function(){return !!document.getElementById('pvQrBtn')&&!!document.querySelector('#qPA.no-qr')===false})()");
     R('زر QR بنافذة المعاينة موجود (إخفاء مربعات QR من الطباعة)', t===true);
 
+    // معالج print:html الحقيقي (مسار تحميل فعلي بلا طباعة): الملف المؤقت يُحمّل بخطوط التطبيق —
+    // كان data: URL يحجب الموارد المحلية فكانت المطبوعات كلها بخطوط النظام
+    process.env.PQ_PRINT_DRY = 'load';
+    t = await js(`(function(){return window.proquote.printers.printHtml({html:_prnWrap('<div style="font-family:Tajawal;font-weight:700">اختبار الخط</div>',{}),printer:'__probe__',silent:true,baseHref:location.href,pageWmm:80,pageAuto:true}).then(function(r){return JSON.stringify(r)}).catch(function(e){return 'ERR:'+e.message})})()`);
+    process.env.PQ_PRINT_DRY = '1';
+    const rl = (() => { try { return JSON.parse(t); } catch (_) { return {}; } })();
+    const tmpLeft = fs.readdirSync(app.getPath('userData')).filter(f => /^pq-print-.*\.html$/.test(f)).length;
+    R('معالج الطباعة الحقيقي يحمّل خطوط التطبيق (ملف مؤقت بدل data: URL) ويحذف الملف المؤقت', rl.ok === true && rl.fonts > 0 && tmpLeft === 0, 'fonts=' + rl.fonts + ' | tmpLeft=' + tmpLeft + ' | ' + String(t).slice(0, 120));
+
     const pass = out.filter((l) => l.startsWith('✅')).length;
     const fail = out.filter((l) => l.startsWith('✗')).length;
     log('===== PROBE PRINT: ' + pass + ' PASS / ' + fail + ' FAIL =====');

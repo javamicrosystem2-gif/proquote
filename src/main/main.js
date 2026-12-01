@@ -682,18 +682,30 @@ ipcMain.handle('print:html', async (_evt, o) => {
   if (process.env.PQ_PRINT_DRY === '1') {
     return { ok: true, dry: true, deviceName: opts.printer || null, pageSize: { w: pw, h: ph, auto: pauto }, len: (opts.html || '').length };
   }
-  let win = null;
+  let win = null, tmpFile = null;
+  // ملف مؤقت يُحذف فور انتهاء المهمة (يضم محتوى المستند)
+  const dropTmp = () => { if (tmpFile) { try { fs.unlinkSync(tmpFile); } catch (_) {} tmpFile = null; } };
   try {
     win = new BrowserWindow({ show: false, webPreferences: { sandbox: false } });
     let html = String(opts.html || '');
     const base = String(opts.baseHref || '');
     // حقن <base> فقط إن لم يوجد (تجنب الازدواج)
-    if (base && !/<bases/i.test(html)) {
+    if (base && !/<base[\s>]/i.test(html)) {
       if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, m => m + '<base href="' + base.replace(/"/g, '%22') + '">');
       else html = '<base href="' + base.replace(/"/g, '%22') + '">' + html;
     }
-    await win.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    await new Promise(r => setTimeout(r, 600)); // استقرار الخطوط وصور QR
+    // التحميل من ملف مؤقت (أصل file:) بدل data: URL — نافذة data: ذات أصل مغلق فيمنع Chromium تحميل
+    // الخطوط وملفات CSS المحلية (Not allowed to load local resource) فكانت كل المطبوعات تخرج بخطوط النظام
+    tmpFile = path.join(app.getPath('userData'), 'pq-print-' + Date.now() + '-' + Math.round(Math.random() * 1e6) + '.html');
+    fs.writeFileSync(tmpFile, html, 'utf8');
+    await win.webContents.loadFile(tmpFile);
+    dropTmp();
+    // انتظار تحميل الخطوط فعلياً (بمهلة قصوى) ثم استقرار صور QR
+    await Promise.race([
+      win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => 1) : 1', true).catch(() => 1),
+      new Promise(r => setTimeout(r, 2500))
+    ]);
+    await new Promise(r => setTimeout(r, 350));
     // المقاس بالمايكرون (واجهة Electron) — «الطول التلقائي» يُقاس من المحتوى الفعلي
     let pageSize = null;
     if (pw > 0) {
@@ -705,6 +717,12 @@ ipcMain.handle('print:html', async (_evt, o) => {
         } catch (_) { hmm = 100; }
       }
       pageSize = { width: Math.max(353, Math.round(pw * 1000)), height: Math.max(353, Math.round(hmm * 1000)) };
+    }
+    // PQ_PRINT_DRY=load: تحميل فعلي (ملف مؤقت + خطوط) وقياس ثم العودة بلا طباعة — للفحص الآلي
+    if (process.env.PQ_PRINT_DRY === 'load') {
+      let fonts = -1; try { fonts = await win.webContents.executeJavaScript('document.fonts ? document.fonts.size : -1', true); } catch (_) {}
+      setTimeout(() => { try { win.destroy(); } catch (_) {} }, 100);
+      return { ok: true, dry: true, fonts, pageSize, deviceName: opts.printer || null, len: html.length };
     }
     // الطابعة: deviceName (أي اسم آخر يُتجاهل بصمت) + callback حتى ترد الطابعة فعلياً
     // marginMode: 'none' للملصقات والبوليصة exact (القالب يضم حشواته)
@@ -733,6 +751,7 @@ ipcMain.handle('print:html', async (_evt, o) => {
     setTimeout(() => { try { if (win) win.destroy(); } catch (_) {} }, result.ok ? 1500 : 300);
     return result;
   } catch (e) {
+    dropTmp();
     setTimeout(() => { try { if (win) win.destroy(); } catch (_) {} }, 300);
     return { ok: false, error: (e && e.message) || 'فشلت الطباعة' };
   }
