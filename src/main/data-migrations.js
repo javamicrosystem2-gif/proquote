@@ -7,7 +7,6 @@ const path = require('path');
 const { app } = require('electron');
 const db = require('./db');
 
-const BOOT_FLAG = () => path.join(app.getPath('userData'), '_boot.flag');
 const DATA_VERSION_KEY = '__data_version__';
 
 // ---------- 1) سجل الترحيلات (يُضاف هنا مستقبلاً) ----------
@@ -101,42 +100,63 @@ function healthCheck() {
 }
 
 // ---------- 4) آلية التراجع التلقائي (3 إخفاقات → استعادة) ----------
+// العلم لكل شركة على حدة (فلا يتراكم التبديل بين الشركات)، ويُمسح عند نجاح البدء
+// وعند إعادة التشغيل المقصودة والخروج الطبيعي — فلا يُحتسب إلا تعثر حقيقي:
+// ثلاثة بدءات متتالية انتهت كلٌ منها قبل 10 ثوانٍ من غير خروج نظيف.
+function bootFlagPath(cid) { return path.join(app.getPath('userData'), '_boot-c' + cid + '.flag'); }
+function activeCid() { try { return String(require('./companies').active().id); } catch (_) { return 'x'; } }
+
 function initBootFlag() {
+  const cid = activeCid();
+  const fp = bootFlagPath(cid);
+  let count = 0;
   try {
-    const fp = BOOT_FLAG();
-    let count = 0;
     if (fs.existsSync(fp)) { count = parseInt(fs.readFileSync(fp, 'utf8')) || 0; }
     count++;
     fs.writeFileSync(fp, String(count));
     console.log('[boot] Startup count:', count);
-    if (count >= 3) {
-      console.warn('[boot] 3+ failed startups — rolling back to last backup');
-      try {
-        const backups = db.listBackups();
-        if (backups && backups.length > 0) {
-          db.restoreBackup(backups[0].path);
-          console.log('[boot] Rolled back to:', backups[0].name);
-        }
-      } catch (e) { console.error('[boot] Rollback failed:', e.message); }
-      // إعادة العداد
-      fs.writeFileSync(fp, '0');
-    }
-    return count;
-  } catch (e) { console.error('[boot] Flag error:', e.message); return 0; }
+  } catch (e) { console.error('[boot] Flag error:', e.message); return { count: 0, cid, rollback: null }; }
+  let rollback = null;
+  if (count >= 3) {
+    console.warn('[boot] 3+ failed startups — rolling back to last backup');
+    try {
+      const backups = db.listBackups();
+      if (backups && backups.length > 0) {
+        // القاعدة الحالية تُحفظ أولاً كما هي — لا تُهدر بيانات أبداً ولو كان التراجع غير مطلوب
+        let kept = null;
+        try {
+          const src = db.getDataPath();
+          kept = src + '.pre-rollback-' + Date.now();
+          fs.copyFileSync(src, kept);
+          try { if (fs.existsSync(src + '-wal')) fs.copyFileSync(src + '-wal', kept + '-wal'); } catch (_) {}
+        } catch (ce) { kept = null; console.error('[boot] تعذر حفظ نسخة ما قبل التراجع:', ce.message); }
+        db.restoreBackup(backups[0].path);
+        rollback = { backup: backups[0].name, kept };
+        console.log('[boot] Rolled back to:', backups[0].name, kept ? '(القاعدة السابقة محفوظة: ' + path.basename(kept) + ')' : '');
+      }
+    } catch (e) { console.error('[boot] Rollback failed:', e.message); }
+    // إعادة العداد
+    try { fs.writeFileSync(fp, '0'); } catch (_) {}
+    // الذاكرة تُملأ من القاعدة المُرجَعة أيضاً — وإلا أعادتها المزامنة كما كانت
+    if (rollback) { try { require('./companies').setRestorePending(); } catch (_) {} }
+  }
+  return { count, cid, rollback };
 }
 
 function clearBootFlag() {
-  try { if (fs.existsSync(BOOT_FLAG())) fs.unlinkSync(BOOT_FLAG()); } catch (e) {}
+  // علم الشركة النشطة + أي علم تراثي مشترك بين الشركات
+  try { fs.unlinkSync(bootFlagPath(activeCid())); } catch (_) {}
+  try { fs.unlinkSync(path.join(app.getPath('userData'), '_boot.flag')); } catch (_) {}
 }
 
 // ---------- 5) التهيئة الكاملة (تُستدعى من main.js) ----------
 function init() {
-  const bootCount = initBootFlag();
+  const flag = initBootFlag();
   const health = healthCheck();
   const migrationResult = runDataMigrations();
   // إذا وصلنا هنا — الإقلاع نجح
   setTimeout(() => { clearBootFlag(); }, 10000); // مسح العلامة بعد 10 ثوانٍ (تأكيد النجاح)
-  return { bootCount, health, migrationResult };
+  return { bootCount: flag.count, cid: flag.cid, rollback: flag.rollback, health, migrationResult };
 }
 
 module.exports = { init, healthCheck, runDataMigrations, initBootFlag, clearBootFlag, DATA_VERSION_KEY };

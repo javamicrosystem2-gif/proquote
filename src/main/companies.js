@@ -26,6 +26,7 @@ function legacyBackupsDir() { return path.join(app.getPath('userData'), 'backups
 
 function companyDbFile(id) { return path.join(companiesDir(), 'c' + id + '.db'); }
 function companyBackupDir(id) { return path.join(companiesDir(), 'c' + id + '.backups'); }
+function pendingPath() { return path.join(companiesDir(), 'restore-pending.flag'); }
 
 function registry() {
   if (_reg) return _reg;
@@ -43,6 +44,19 @@ function registry() {
   `);
   return _reg;
 }
+
+// ---------- علم «استرجاع معلّق» ----------
+// يُكتب قبل التبديل، وعند الإقلاع التالي تُملأ ذاكرة الواجهة من قاعدة الشركة
+// النشطة أياً كان فيها ثم يُمسح — فلا تُعتمد بيانات شركة أخرى عالقة بالذاكرة
+// أبداً، مهما كان وصل القرص من مسح أو كتابة قبل إعادة التشغيل.
+function setRestorePending() {
+  try {
+    fs.mkdirSync(companiesDir(), { recursive: true });
+    fs.writeFileSync(pendingPath(), String(Date.now()));
+  } catch (e) { console.error('[companies] تعذر كتابة علم الاسترجاع:', e.message); }
+}
+function clearRestorePending() { try { fs.unlinkSync(pendingPath()); } catch (_) {} }
+function isRestorePending() { try { return fs.existsSync(pendingPath()); } catch (_) { return false; } }
 
 // ---------- التهيئة (كسولة — تُنفَّذ قبل أي استخدام) ----------
 function init() {
@@ -98,7 +112,7 @@ function active() {
 }
 
 function _activeIdOf() {
-  if (_activeId) return _activeId;
+  if (_activeId != null) return _activeId;
   const row = registry().prepare('SELECT id FROM companies WHERE is_default = 1').get()
     || registry().prepare('SELECT id FROM companies ORDER BY id ASC LIMIT 1').get();
   if (!row) return null;
@@ -106,21 +120,35 @@ function _activeIdOf() {
   return _activeId;
 }
 
+// ملف JSON التراثي ملك الشركة الأولى فقط — لا ترثه الشركات الجديدة (عزل تام)
+function _storeOpts(id) {
+  return {
+    dbFile: companyDbFile(id),
+    backupDir: companyBackupDir(id),
+    jsonLegacy: (Number(id) === 1) ? legacyJsonPath() : null
+  };
+}
+
 function activeStore() {
   if (_activeStore) return _activeStore;
   init();
   const id = _activeIdOf();
   if (!id) throw new Error('لا توجد شركات مسجلة');
-  _activeStore = createKvStore({
-    dbFile: companyDbFile(id),
-    backupDir: companyBackupDir(id),
-    // ملف JSON التراثي ملك الشركة الأولى فقط — لا ترثه الشركات الجديدة (عزل تام)
-    jsonLegacy: (Number(id) === 1) ? legacyJsonPath() : null
-  });
+  _activeStore = createKvStore(_storeOpts(id));
   return _activeStore;
 }
 
 function isSwitching() { return _switching; }
+function setSwitchingDone() { _switching = false; }
+
+function _isActive(id) { return _activeId != null && Number(_activeId) === Number(id); }
+
+function _hasAutoToday(store) {
+  try {
+    const today = new Date().toDateString();
+    return store.listBackups().some(b => b.name.startsWith('auto-') && new Date(b.mtime).toDateString() === today);
+  } catch (_) { return true; }
+}
 
 // ---------- العمليات ----------
 function list() {
@@ -137,7 +165,7 @@ function create(name) {
     const info = registry().prepare('INSERT INTO companies(name, is_default, created_at) VALUES (?, 0, ?)').run(clean, Date.now());
     const id = info.lastInsertRowid;
     // فتح فوري لإنشاء الملف والجداول (شركة فارغة جاهزة)
-    const s = createKvStore({ dbFile: companyDbFile(id), backupDir: companyBackupDir(id), jsonLegacy: null });
+    const s = createKvStore(Object.assign(_storeOpts(id), { jsonLegacy: null }));
     s.open(); s.forceFlush(); s.close();
     console.log('[companies] أُنشئت شركة: ' + clean + ' (id=' + id + ')');
     return { ok: true, id: Number(id), name: clean };
@@ -153,27 +181,52 @@ function setDefault(id) {
   const reg = registry();
   const row = reg.prepare('SELECT * FROM companies WHERE id = ?').get(id);
   if (!row) return { ok: false, error: 'الشركة غير موجودة' };
-  if (row.is_default && _activeId === id && _activeStore) return { ok: true, already: true };
+  if (row.is_default && _isActive(id) && _activeStore) return { ok: true, already: true };
 
+  const prevId = _activeId;
+  const prevHadStore = !!_activeStore;
   // حارس: منع أي كتابات جديدة على المخزن أثناء التبديل
   _switching = true;
+  let pendingSet = false;
   try {
-    if (_activeStore) { _activeStore.forceFlush(); _activeStore.close(); }
+    if (_activeStore) {
+      try { _activeStore.forceFlush(); } catch (_) {}
+      // كل جلسة عمل تنتهي بنسخة: نسخة لليوم للشركة المغادرة إن لم تُؤخذ
+      try { if (!_hasAutoToday(_activeStore)) _activeStore.autoBackup(); } catch (e) { console.error('[companies] تعذر نسخ الشركة المغادرة:', e.message); }
+      _activeStore.close();
+    }
     _activeStore = null;
+    // قبل أي تغيير: علم استرجاع معلّق — الإقلاع القادم يملأ ذاكرة الواجهة من قاعدة الشركة النشطة
+    setRestorePending();
+    pendingSet = true;
     reg.transaction(() => {
       reg.prepare('UPDATE companies SET is_default = 0').run();
       reg.prepare('UPDATE companies SET is_default = 1 WHERE id = ?').run(id);
     })();
-    _activeId = id;
-    _activeStore = createKvStore({
-      dbFile: companyDbFile(id),
-      backupDir: companyBackupDir(id),
-      jsonLegacy: (Number(id) === 1) ? legacyJsonPath() : null
-    });
+    _activeId = Number(id);
+    _activeStore = createKvStore(_storeOpts(id));
     _activeStore.open();
     console.log('[companies] ↪ الاتصال الآن بشركة: ' + row.name + ' (c' + id + '.db)');
     return { ok: true, name: row.name };
   } catch (e) {
+    // فشل التبديل: إرجاع السجل والمخزن كما كانا — فلا يُفقد شيء ويبقى العلم مرفوعاً عن موضع خطأ
+    if (pendingSet) {
+      try {
+        reg.transaction(() => {
+          reg.prepare('UPDATE companies SET is_default = 0').run();
+          if (prevId != null && reg.prepare('SELECT id FROM companies WHERE id = ?').get(prevId)) {
+            reg.prepare('UPDATE companies SET is_default = 1 WHERE id = ?').run(prevId);
+          }
+        })();
+      } catch (_) {}
+      clearRestorePending();
+    }
+    try { if (_activeStore) _activeStore.close(); } catch (_) {}
+    _activeStore = null;
+    _activeId = prevId;
+    if (prevHadStore && prevId != null) {
+      try { _activeStore = createKvStore(_storeOpts(prevId)); _activeStore.open(); } catch (_) { _activeStore = null; }
+    }
     return { ok: false, error: e.message };
   } finally {
     _switching = false;
@@ -190,8 +243,12 @@ function remove(id) {
   if (total <= 1) return { ok: false, error: 'لا يمكن حذف الشركة الوحيدة' };
   try {
     reg.prepare('DELETE FROM companies WHERE id = ?').run(id);
-    for (const f of [companyDbFile(id), companyDbFile(id) + '-wal', companyDbFile(id) + '-shm']) {
-      try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {}
+    // كل ما يخص الشركة: القاعدة وملفاتها المرافقة ونسخ ما قبل التراجع وعلم إقلاعها ومجلد النسخ
+    const base = 'c' + id + '.db';
+    for (const f of fs.readdirSync(companiesDir())) {
+      if (f === base || f.indexOf(base + '.') === 0 || f === '_boot-c' + id + '.flag') {
+        try { fs.unlinkSync(path.join(companiesDir(), f)); } catch (_) {}
+      }
     }
     try { fs.rmSync(companyBackupDir(id), { recursive: true, force: true }); } catch (_) {}
     console.log('[companies] حُذفت شركة: ' + row.name + ' (id=' + id + ')');
@@ -213,18 +270,131 @@ function rename(id, newName) {
   try {
     const info = reg.prepare('UPDATE companies SET name = ? WHERE id = ?').run(clean, id);
     if (!info.changes) return { ok: false, error: 'تعذر التعديل' };
+    // الاسم المطبوع بالمستندات يتبع اسم الشركة إن كان فارغاً أو مطابقاً للاسم القديم
+    // (لا يُمسّ إن كان المستخدم وضع اسماً مختلفاً عمداً)
+    let patched = null;
+    try { patched = _patchDocName(id, row.name, clean); } catch (e) { console.error('[companies] تعذر تحديث الاسم بالمستندات:', e.message); }
     console.log('[companies] أُعيدت تسمية الشركة id=' + id + ' إلى: ' + clean);
-    return { ok: true, id: Number(id), name: clean };
+    return Object.assign({ ok: true, id: Number(id), name: clean }, patched || {});
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) return { ok: false, error: 'يوجد شركة أخرى بهذا الاسم' };
     return { ok: false, error: e.message };
   }
 }
 
-function setSwitchingDone() { _switching = false; }
+function _patchDocName(id, oldName, newName) {
+  const isActive = _isActive(id);
+  const s = isActive ? activeStore() : createKvStore(_storeOpts(id));
+  try {
+    if (!isActive) s.open();
+    const raw = s.getItem('pq5_s');
+    if (!raw) return null;
+    const st = JSON.parse(raw);
+    if (!st || typeof st !== 'object') return null;
+    const cur = String(st.companyName || '').trim();
+    if (cur && cur !== String(oldName).trim()) return null;
+    st.companyName = newName;
+    const out = JSON.stringify(st);
+    s.setItem('pq5_s', out);
+    return { patched: true, settings: out, active: isActive };
+  } finally {
+    if (!isActive) { try { s.forceFlush(); s.close(); } catch (_) {} }
+  }
+}
+
+// ---------- معلومات الشركة لبطاقتها (من قاعدتها هي) ----------
+// الشركات غير النشطة تُقرأ للقراءة فقط — بلا فتح ولا أثر جانبي
+function inspect(id) {
+  init();
+  const row = registry().prepare('SELECT id, name, is_default, created_at FROM companies WHERE id = ?').get(id);
+  if (!row) return { ok: false, error: 'الشركة غير موجودة' };
+  const isActive = _isActive(id);
+  const out = { ok: true, id: row.id, name: row.name, isDefault: !!row.is_default, createdAt: row.created_at, active: isActive };
+  let s = null, own = false;
+  try {
+    if (isActive) s = activeStore();
+    else { s = createKvStore(Object.assign(_storeOpts(id), { readonly: true })); s.open(); own = true; }
+    try { out.keyCount = s.stats().keys; } catch (_) { out.keyCount = 0; }
+    let settings = {};
+    try { settings = JSON.parse(s.getItem('pq5_s') || '{}') || {}; } catch (_) {}
+    out.docName = settings.companyName || '';
+    out.taxNumber = settings.taxNumber || '';
+    const count = (k) => { try { const v = JSON.parse(s.getItem(k) || '[]'); return Array.isArray(v) ? v.length : 0; } catch (_) { return 0; } };
+    out.clients = count('pq5_c'); out.products = count('pq5_p'); out.quotes = count('pq5_q'); out.users = count('pq5_usr');
+  } catch (e) {
+    // فشل القراءة ليس «اسماً غير محدد»: البطاقة تُظهر تعذّر القراءة لا تنبيه اسم فارغ
+    out.ok = false;
+    out.error = e.message;
+  }
+  try { if (own) s.close(); } catch (_) {}
+  try { out.fileBytes = fs.statSync(companyDbFile(id)).size; } catch (_) { out.fileBytes = 0; }
+  try { out.backups = fs.readdirSync(companyBackupDir(id)).filter(f => f.endsWith('.pqbak')).length; } catch (_) { out.backups = 0; }
+  try { const b = createKvStore(_storeOpts(id)).listBackups(); out.lastBackup = b[0] ? b[0].mtime : 0; } catch (_) { out.lastBackup = 0; }
+  return out;
+}
+
+// ---------- نسخ الشركات غير النشطة (مسح عند البدء) ----------
+// هل تحتاج الشركة نسخة؟ لا نسخة تلقائية، أو قاعدتها تغيّرت بعد آخر نسخة
+function needsBackup(id) {
+  try {
+    const dir = companyBackupDir(id);
+    let newest = 0;
+    if (fs.existsSync(dir)) {
+      for (const f of fs.readdirSync(dir)) {
+        if (f.startsWith('auto-') && f.endsWith('.pqbak')) {
+          const m = fs.statSync(path.join(dir, f)).mtimeMs;
+          if (m > newest) newest = m;
+        }
+      }
+    }
+    if (!newest) return true;
+    const f = companyDbFile(id);
+    let changed = fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0;
+    try { if (fs.existsSync(f + '-wal') && fs.statSync(f + '-wal').size > 0) changed = Math.max(changed, fs.statSync(f + '-wal').mtimeMs); } catch (_) {}
+    return changed > newest + 1000;
+  } catch (_) { return false; }
+}
+
+function backupCompany(id) {
+  init();
+  if (!registry().prepare('SELECT id FROM companies WHERE id = ?').get(id)) return null;
+  if (_isActive(id)) return _activeStore ? _activeStore.autoBackup() : null;
+  const s = createKvStore(_storeOpts(id));
+  try {
+    s.open();
+    return s.autoBackup();
+  } catch (e) {
+    console.error('[companies] تعذر نسخ الشركة c' + id + ':', e.message);
+    return null;
+  } finally {
+    try { s.forceFlush(); s.close(); } catch (_) {}
+  }
+}
+
+// ---------- بذرة إعدادات شركة جديدة ----------
+// شركة جديدة تبدأ بإعداداتها الافتراضية واسمها مملوءاً — بلا أي إعداد من شركة أخرى.
+function seedSettings(id, json) {
+  init();
+  if (!registry().prepare('SELECT id FROM companies WHERE id = ?').get(id)) return { ok: false, error: 'الشركة غير موجودة' };
+  const isActive = _isActive(id);
+  const s = isActive ? activeStore() : createKvStore(_storeOpts(id));
+  try {
+    if (!isActive) s.open();
+    // إن كان للشركة إعدادات بالفعل فلا تُمسّ
+    if (s.getItem('pq5_s')) return { ok: true, skipped: true };
+    s.setItem('pq5_s', String(json || '{}'));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  } finally {
+    if (!isActive) { try { s.forceFlush(); s.close(); } catch (_) {} }
+  }
+}
 
 module.exports = {
   init, list, create, setDefault, remove, rename,
   active, activeStore, isSwitching, setSwitchingDone,
-  companiesDir, companyDbFile, companyBackupDir
+  companiesDir, companyDbFile, companyBackupDir,
+  setRestorePending, clearRestorePending, isRestorePending,
+  inspect, needsBackup, backupCompany, seedSettings
 };

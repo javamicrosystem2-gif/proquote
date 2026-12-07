@@ -85,11 +85,20 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
-// فلترة بأسلوب PostgREST الفرعي الذي يستخدمه التطبيق: key=eq.VALUE
+// فلترة بأسلوب PostgREST الفرعي الذي يستخدمه التطبيق:
+//   key=eq.VALUE        (تطابق تام)
+//   key=like.BREFIX*    (بادئة — مساحة أسماء الشركة مثل c7:*)
 function parseEqFilter(url, col) {
   const v = url.searchParams.get(col);
   if (typeof v === 'string' && v.indexOf('eq.') === 0) return v.slice(3);
   return null;
+}
+function parseLikeFilter(url, col) {
+  const v = url.searchParams.get(col);
+  if (typeof v !== 'string' || v.indexOf('like.') !== 0) return null;
+  // * في نمط like تعني أي سلسلة (كما في PostgREST) — وما عداها يُطابق حرفياً
+  const re = new RegExp('^' + v.slice(5).split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
+  return r => re.test(String(r[col]));
 }
 // إسقاط أعمدة select=a,b
 function project(row, select) {
@@ -157,9 +166,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       const select = url.searchParams.get('select');
       const filterVal = parseEqFilter(url, pk);
+      const likeTest = parseLikeFilter(url, pk);
       // ضمان وجود حقل المفتاح الأساسي داخل كل صف (الصيغة القديمة كانت تخزنه كاسم الخاصية)
       let rows = Object.entries(bucket).map(([k, r]) => (r && typeof r === 'object' && r[pk] !== undefined) ? r : Object.assign({}, (r && typeof r === 'object') ? r : { val: r }, { [pk]: k }));
       if (filterVal !== null) rows = rows.filter(r => String(r[pk]) === String(filterVal));
+      if (likeTest) rows = rows.filter(likeTest);
       if (select) rows = rows.map(r => project(r, select));
       return json(res, 200, rows);
     }

@@ -1,19 +1,46 @@
 // ============================================================
 // ProQuote — فحص التخزين التشخيصي (--dbtest)
-// يعمل بلا نافذة ويكتب تقريراً نصياً في userData/dbtest-report.txt
+// يعمل بلا نافذة ويكتب تقريراً نصياً في TEMP/pq-dbtest-report.txt
 // الفحوصات: الترحيل من JSON + التكافؤ الحرفي (SHA-256) +
-// دورة النسخ الاحتياطي ذهاباً وإياباً + ثبات الإقلاع المتكرر
-// الاستخدام: npx electron . --dbtest   (اختياري: PQTEST_USERDATA=<مجلد>)
+// دورة النسخ الاحتياطي ذهاباً وإياباً + عزل الشركات
+// معزول إلزامياً في TEMP — الفحص يمسح القاعدة ويستعيدها، فلا يعمل على
+// بيانات المستخدم أبداً. الاستخدام: npx electron . --dbtest
+// (PQTEST_USERDATA=<مجلد> يوجّهه لمجلد معزول آخر)
 // ============================================================
 'use strict';
 
 const { app } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const crypto = require('crypto');
+
+// عزل قبل أي استخدام لمسار البيانات: مؤقت افتراضياً (يُنشأ نظيفاً كل مرة)
+function isolate() {
+  const dir = process.env.PQTEST_USERDATA || path.join(os.tmpdir(), 'pq-dbtest-data');
+  if (!process.env.PQTEST_USERDATA) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} }
+  fs.mkdirSync(dir, { recursive: true });
+  app.setPath('userData', dir);
+}
 
 const sha = (obj) => crypto.createHash('sha256')
   .update(JSON.stringify(obj, Object.keys(obj).sort(), 2)).digest('hex');
+
+// بذور اصطناعية واقعية لفحص مخزن يبدأ فارغاً (المجلد المعزول جديد كل مرة):
+// نصوص عربية وقوائم كبيرة ورموز خاصة — ليكون مسح/استعادة/عزل الشركات اختباراً حقيقياً
+const SEED_KEYS = ['pq5_c', 'pq5_p', 'pq5_q', 'pq5_s', 'pq5_n'];
+function seed(db) {
+  const list = (n, f) => JSON.stringify(Array.from({ length: n }, (_, i) => f(i)));
+  const data = {
+    pq5_c: list(120, i => ({ id: 'c' + i, name: 'عميل تجريبي ' + i, phone: '0100' + (1000000 + i), code: 'CL-' + i, at: i })),
+    pq5_p: list(400, i => ({ id: 'p' + i, code: 'P-' + i, name: 'منتج ' + i + ' — صنف "مقتبس" & رمز <خاص>', price: (i * 3.5).toFixed(2), unit: 'قطعة', at: i })),
+    pq5_q: list(40, i => ({ id: 'q' + i, number: 'QT-' + (1000 + i), clientName: 'عميل تجريبي ' + i, items: [], total: i * 100, status: 'draft', date: '2026-12-0' + (i % 9 + 1), at: i })),
+    pq5_s: JSON.stringify({ companyName: 'شركة الفحص', taxNumber: '310123456700003', stampOffY: 12, notes: 'نص عربي طويل '.repeat(200) }),
+    pq5_n: '1040'
+  };
+  for (const k of SEED_KEYS) db.setItem(k, data[k]);
+  return SEED_KEYS.length;
+}
 
 function run() {
   const lines = [];
@@ -35,10 +62,17 @@ function run() {
     log('— الفتح: تم (محرك ' + (db.getMeta().engine || '?') + ')');
     log('— الترحيل من JSON: ' + (migrated ? 'نُفّذ الآن' : 'غير مطلوب (سبق أو أول تشغيل)'));
 
+    // ---------- 2b) بذور واقعية إن كان المخزن فارغاً (فحصٌ على فراغ ليس فحصاً) ----------
+    let seeded = 0;
+    if (!Object.keys(db.getAll()).length) {
+      seeded = seed(db);
+      log('— بذور فحص (مخزن فارغ): ' + seeded + ' مفاتيح واقعية الأحجام — تُزال في النهاية');
+    }
+
     // ---------- 3) التكافؤ الحرفي ----------
     // JSON التراثي يخص الشركة الأولى فقط — لا يُقارن بمخزن شركة أخرى (عصر تعدد الشركات)
     const meta0 = db.getMeta();
-    const legacyApplies = meta0.companyId === 1 && original;
+    const legacyApplies = meta0.companyId === 1 && !!original;
     const now = db.getAll();
     const keyCount = Object.keys(now).length;
     log('— عدد المفاتيح في القاعدة: ' + keyCount);
@@ -57,7 +91,7 @@ function run() {
       log('— بصمة SHA-256 القاعدة: ' + hN.slice(0, 16) + '…');
       log('— البصمتان متطابقتان: ' + (hO === hN ? '✅ نعم' : '✗ لا'));
     } else {
-      log('— التكافؤ مع JSON التراثي: غير منطبق (الشركة النشطة «' + (meta0.company || '—') + '» ليست الشركة الأولى) ✓');
+      log('— التكافؤ مع JSON التراثي: ' + (original ? 'غير منطبق (الشركة النشطة «' + (meta0.company || '—') + '» ليست الشركة الأولى)' : 'غير مطلوب (لا ملف تراثي في هذا المجلد)') + ' ✓');
     }
 
     // ---------- 4) النسخ الاحتياطي ذهاباً وإياباً (الأساس: لقطة المخزن النشط نفسه) ----------
@@ -117,14 +151,23 @@ function run() {
       }
     } catch (e) { log('— فحص الشركات فشل: ' + e.message); }
 
-    log('===' + (keyCount > 0 ? '✅ اكتمل الفحص بنجاح' : '⚠ القاعدة فارغة (أول تشغيل؟)') + '===');
+    // ---------- 9) إزالة البذور: يبقى المجلد المعزول كما بدأ ----------
+    if (seeded) {
+      try { for (const k of SEED_KEYS) db.removeItem(k); } catch (e) { log('✗ تعذّت إزالة بذور الفحص: ' + e.message); }
+      log('— إزالة بذور الفحص: ' + (Object.keys(db.getAll()).length ? '✗ بقيت مفاتيح' : '✅ المجلد كما بدأ'));
+    }
+
+    log('===✅ اكتمل الفحص بنجاح (معزولاً عن بيانات المستخدم)===');
   } catch (e) {
     log('✗✗ فشل الفحص: ' + e.message + '\n' + e.stack);
   }
 
-  const report = path.join(app.getPath('userData'), 'dbtest-report.txt');
-  try { fs.writeFileSync(report, lines.join('\n'), 'utf8'); } catch (_) {}
-  app.exit(0);
+  lines.push('مجلد البيانات (معزول): ' + app.getPath('userData'));
+  const report = path.join(os.tmpdir(), 'pq-dbtest-report.txt');
+  try { fs.writeFileSync(report, lines.join('\n') + '\n', 'utf8'); } catch (_) {}
+  // كود خروج حقيقي: أي فشل في أي فحص يُنهي بـ 1
+  const failed = lines.some(l => String(l).indexOf('✗') >= 0);
+  app.exit(failed ? 1 : 0);
 }
 
-module.exports = { run };
+module.exports = { run, isolate };

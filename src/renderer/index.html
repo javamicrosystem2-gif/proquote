@@ -38,7 +38,7 @@
   if (PQ) {
     window.PQBackup = {
       create: () => PQ.backup ? PQ.backup.create() : Promise.resolve({ success: false, error: 'غير متاح' }),
-      restore: () => PQ.backup ? PQ.backup.restore() : Promise.resolve({ success: false, error: 'غير متاح' }),
+      restore: (srcPath, opts) => PQ.backup ? PQ.backup.restore(srcPath, opts) : Promise.resolve({ success: false, error: 'غير متاح' }),
       list: () => PQ.backup ? PQ.backup.list() : Promise.resolve([]),
       meta: () => PQ.storage ? PQ.storage.getMeta() : Promise.resolve(null),
       exportAll: () => PQ.exportAll ? PQ.exportAll() : Promise.resolve(null),
@@ -46,45 +46,89 @@
     };
   }
 
-  // مزامنة localStorage ↔ ملف البيانات الدائم
+  // ===== مزامنة ذاكرة الواجهة (localStorage) مع قاعدة الشركة النشطة =====
+  // التحميل عند الإقلاع يتم في الـ preload قبل هذا السكربت وبشكل متزامن (انظر preload.js).
+  // هنا محرك الدفع الموحّد: لا يُدفع إلا ما تغيّر، في لقطة واحدة ومعاملة واحدة.
   if (PQ && PQ.storage) {
-    // 1. عند البدء: إن كان localStorage فارغاً، استرجع من ملف البيانات (لحالات الجهاز الجديد/المسح)
-    (async function restoreFromDbIfEmpty() {
+    // مسار تراثي احتياطي: صفحة بلا وسم مالك (فواحص مستقلة) وذاكرتها فارغة — استرجاع غير متزامن
+    (async function restoreLegacyIfEmpty() {
       try {
-        if (localStorage.length === 0) {
-          const keys = await PQ.storage.keys();
-          if (keys && keys.length > 0) {
-            for (const k of keys) {
-              const v = await PQ.storage.getItem(k);
-              if (v !== null) localStorage.setItem(k, v);
-            }
-            console.log('[storage] تمت استعادة ' + keys.length + ' عنصر من ملف البيانات');
+        if (localStorage.getItem('pq5_cid') !== null || localStorage.length !== 0) return;
+        const keys = await PQ.storage.keys();
+        if (keys && keys.length > 0) {
+          for (const k of keys) {
+            // مفاتيح العملية الرئيسية (ملفات الفاتورة الإلكترونية…) لا تُسترجع للذاكرة:
+            // كانت تُعاد منها فوق القاعدة نسخةً قديمة بعد أي تعديل
+            if (/^ei_|^pq_files_index$|^__data_version__$|^__migrated/.test(k)) continue;
+            const v = await PQ.storage.getItem(k);
+            if (v !== null) localStorage.setItem(k, v);
           }
+          console.log('[storage] تمت استعادة ' + keys.length + ' عنصر من ملف البيانات');
         }
       } catch (e) { console.warn('[storage] فشل الاستعادة الأولية:', e); }
     })();
 
-    // 2. مزامنة دورية كل 30 ثانية: اكتب كل localStorage للملف الدائم
-    setInterval(function() {
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          const v = localStorage.getItem(k);
-          if (v !== null) PQ.storage.setItem(k, v).catch(function(){});
-        }
-      } catch (e) {}
-    }, 30000);
+    // هوية الشركة على الجهاز — محلية فقط ولا تُخزن في قاعدة الشركة
+    const PQ_LOCAL_ONLY = /^pq5_cid$/;
+    // آخر قيمة دُفعت لكل مفتاح — لا يُدفع إلا ما اختلف عنها
+    const _pqLast = {};
+    // إن كان الـ preload قد ملأ الذاكرة من القاعدة للتو فهي مطابقة لها — لا حاجة لدفعة كاملة
+    let _pqRestoredAtBoot = false;
+    try {
+      if (sessionStorage.getItem('pq_restored') === '1') {
+        sessionStorage.removeItem('pq_restored');
+        _pqRestoredAtBoot = true;
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && !PQ_LOCAL_ONLY.test(k)) _pqLast[k] = localStorage.getItem(k); }
+      }
+    } catch (e) {}
 
-    // 3. مزامنة أولى بعد 3 ثوانٍ
-    setTimeout(function() {
+    async function pqStoragePush(force) {
+      // تعذر تحميل الشركة من قاعدتها: ذاكرة ناقصة — لا تُدفع فوق القاعدة
+      if (localStorage.getItem('pq5_boot_err')) return 0;
       try {
+        // لقطة واحدة متسقة قبل أي انتظار
+        const snap = {};
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
+          if (!k || PQ_LOCAL_ONLY.test(k)) continue;
           const v = localStorage.getItem(k);
-          if (v !== null) PQ.storage.setItem(k, v).catch(function(){});
+          if (v !== null && (force || _pqLast[k] === undefined || _pqLast[k] !== v)) snap[k] = v;
         }
-      } catch (e) {}
-    }, 3000);
+        const ks = Object.keys(snap);
+        if (ks.length) {
+          if (PQ.storage.mirror) {
+            const r = await PQ.storage.mirror(snap);
+            if (!r || r.ok === false) return -1; // لم تصل — تبقى في قائمة الانتظار للمسح الدوري
+          } else {
+            await Promise.all(ks.map(k => PQ.storage.setItem(k, snap[k]))); // توافق: قناة قديمة فقط
+          }
+          for (let i = 0; i < ks.length; i++) _pqLast[ks[i]] = snap[ks[i]];
+        }
+        return ks.length;
+      } catch (e) { return -1; }
+    }
+    // الدفعات تتوالى بلا تداخل — والدفع الكامل (تبديل/نسخة/إغلاق) لا يسقط أبداً
+    let _pqChain = Promise.resolve();
+    function pqStorageSync(force) { _pqChain = _pqChain.then(() => pqStoragePush(force), () => pqStoragePush(force)); return _pqChain; }
+    window.__pqSyncNow = pqStorageSync;
+
+    // أي كتابة في الذاكرة تُجدول دفعة بعد 1.5 ثانية — فلا تنتظر البيانات 30 ثانية للوصول للقاعدة
+    let _pqDirty = false, _pqDirtyT = null;
+    try {
+      const _si = Storage.prototype.setItem, _sr = Storage.prototype.removeItem, _sc = Storage.prototype.clear;
+      const _pqMark = function() {
+        _pqDirty = true;
+        if (_pqDirtyT) return;
+        _pqDirtyT = setTimeout(function() { _pqDirtyT = null; if (!_pqDirty) return; _pqDirty = false; pqStorageSync(false); }, 1500);
+      };
+      Storage.prototype.setItem = function(k, v) { _pqMark(); return _si.call(this, k, v); };
+      Storage.prototype.removeItem = function(k) { _pqMark(); return _sr.call(this, k); };
+      Storage.prototype.clear = function() { _pqMark(); return _sc.call(this); };
+    } catch (e) {}
+
+    // دفعة أولى بعد 3 ثوانٍ (كاملة إن لم تكن الذاكرة قد حُمّلت من القاعدة للتو) ثم مسح دوري كل 30 ثانية
+    setTimeout(function() { pqStorageSync(!_pqRestoredAtBoot); }, 3000);
+    setInterval(function() { pqStorageSync(false); }, 30000);
   }
 
   // إزالة شاشة التحميل عند جاهزية DOM — فوراً، لا تنتظر IPC
@@ -235,7 +279,7 @@ body[data-share-size="lg"] .btn-w.btn-sm i,body[data-share-size="lg"] .md-h .btn
 <div class="tc" id="TC"></div>
 
 <aside class="sidebar">
-<div class="sb-logo"><div class="ico">Q</div><div><h1>ProQuote</h1><span>نظام عروض الأسعار</span></div></div>
+<div class="sb-logo" style="flex-wrap:wrap"><div class="ico">Q</div><div><h1>ProQuote</h1><span>نظام عروض الأسعار</span></div><div id="sbCompany" onclick="go('company')" title="الشركة النشطة الآن — اضغط للانتقال إلى قسم الشركة" style="display:none;flex-basis:100%;background:var(--acc2);color:var(--acc);border:1px solid var(--acc);border-radius:7px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center"></div></div>
 <nav style="flex:1;overflow-y:auto;padding-top:4px">
 <div class="sb-sec" data-i18n="nav.main">الرئيسية</div>
 <div class="sb-it on" onclick="go('dash')"><i class="fas fa-chart-pie"></i><span data-i18n="nav.dash">لوحة التحكم</span></div>
@@ -1483,6 +1527,20 @@ body[data-share-size="lg"] .btn-w.btn-sm i,body[data-share-size="lg"] .md-h .btn
 <!-- مودال عمود إضافي للمدخلات/المخرجات -->
 <div class="mo" id="mIoCol"><div class="md md-s"><div class="md-h"><h3>إضافة عمود إضافي</h3><button class="md-x" onclick="cm('mIoCol')"><i class="fas fa-times"></i></button></div><div class="md-b"><div class="fg"><label class="fl">اسم العمود</label><input class="fi" id="ioColName" placeholder="مثال: رقم الشحنة، عدد التوبات..." onkeydown="if(event.key==='Enter'){event.preventDefault();cfAddIoCol()}"></div><div style="display:flex;gap:6px;margin-top:6px"><label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--t2)"><input type="checkbox" id="ioColQty" style="accent-color:#22c55e;width:14px;height:14px">عمود رقم (يُحدد الكمية — مجموع الأعمدة هو الكمية النهائية)</label></div></div><div class="md-f"><button class="btn btn-p" onclick="cfAddIoCol()"><i class="fas fa-check"></i>إضافة</button><button class="btn btn-s" onclick="cm('mIoCol')">إلغاء</button></div></div></div>
 
+<!-- مودال تبديل الشركة: تأكيد داخل البرنامج باسمي الشركة الحالية والهدف -->
+<div class="mo" id="mCoSwitch"><div class="md md-s"><div class="md-h"><h3><i class="fas fa-right-left" style="color:var(--acc);margin-left:5px"></i>تبديل الشركة</h3><button class="md-x" onclick="cm('mCoSwitch')"><i class="fas fa-times"></i></button></div><div class="md-b" style="padding:20px 22px">
+<div style="display:flex;align-items:center;gap:8px;background:var(--bg0);border:1px solid var(--brd);border-radius:9px;padding:10px 12px;margin-bottom:10px">
+<div style="flex:1;min-width:0;text-align:center"><div style="font-size:9.5px;color:var(--t3);font-weight:700">الشركة الحالية</div><div id="coSwFrom" style="font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</div></div>
+<i class="fas fa-arrow-left" style="color:var(--acc);font-size:13px"></i>
+<div style="flex:1;min-width:0;text-align:center"><div style="font-size:9.5px;color:var(--acc);font-weight:700">ستُفتح للعمل</div><div id="coSwTo" style="font-size:13px;font-weight:800;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</div></div>
+</div>
+<div style="font-size:11px;color:var(--t2);line-height:1.9">تُحفظ الشركة الحالية بالكامل في قاعدتها، ثم يُعاد تشغيل البرنامج للعمل بالشركة الأخرى. لكل شركة بياناتها وإعداداتها وقاعدتها المستقلة — لا يظهر فيها شيء من الشركات الأخرى.</div>
+<div style="font-size:11px;color:var(--yel);margin-top:8px"><i class="fas fa-triangle-exclamation" style="margin-left:4px"></i>أي عمل غير محفوظ سيُغلق مع إعادة التشغيل — احفظه أولاً.</div>
+</div><div class="md-f" style="justify-content:center"><button class="btn btn-p" id="coSwOk"><i class="fas fa-check"></i>حفظ والتبديل</button><button class="btn btn-s" onclick="cm('mCoSwitch')">إلغاء</button></div></div></div>
+
+<!-- غطاء التبديل: يمنع أي إدخال من لحظة الحفظ حتى إعادة التشغيل — لا كتابة شاردة في الذاكرة -->
+<div id="swOverlay" style="display:none;position:fixed;inset:0;z-index:10080;background:rgba(6,11,20,.94);align-items:center;justify-content:center;flex-direction:column;gap:14px"><i class="fas fa-spinner fa-spin" style="font-size:34px;color:var(--acc)"></i><div id="swOvTxt" style="font-size:15px;font-weight:700">…</div><div style="font-size:11px;color:var(--t3)">لا تغلق البرنامج حتى يُعاد تشغيله تلقائياً</div></div>
+
 <!-- مودال شركة جديدة (تعدد الشركات) -->
 <div class="mo" id="mCompany"><div class="md md-s"><div class="md-h"><h3><i class="fas fa-building" style="color:var(--acc);margin-left:5px"></i>شركة جديدة</h3><button class="md-x" onclick="cm('mCompany')"><i class="fas fa-times"></i></button></div><div class="md-b"><div class="fg"><label class="fl">اسم الشركة</label><input class="fi" id="compName" placeholder="مثال: شركة النيل للتجارة" onkeydown="if(event.key==='Enter'){event.preventDefault();cfComp()}"></div><div style="background:var(--bg0);border:1px solid var(--brd);border-radius:8px;padding:9px;font-size:10.5px;color:var(--t3);margin-top:8px"><i class="fas fa-circle-info" style="color:var(--blu);margin-left:4px"></i>كل شركة تحصل على قاعدة بيانات معزولة تماماً: عروضها وعملاؤها وإعداداتها ومستخدموها — بلا أي تداخل مع الشركات الأخرى.</div></div><div class="md-f"><button class="btn btn-p" onclick="cfComp()"><i class="fas fa-check"></i>إنشاء</button><button class="btn btn-s" onclick="cm('mCompany')">إلغاء</button></div></div></div>
 
@@ -1942,19 +2000,46 @@ function cfAddQCol(){const nm=document.getElementById('qColName').value.trim();i
 function gQIF_raw(){const rs=document.querySelectorAll('#qib tr'),its=[];rs.forEach(r=>{const inputs=Array.from(r.querySelectorAll('input'));const codeEl=r.querySelector('.q-code'),descEl=r.querySelector('.q-desc'),qtyEl=r.querySelector('.q-qty'),priceEl=r.querySelector('.q-price');const extra={};qExtraCols.forEach(c=>{const el=r.querySelector(`input[data-col="${c.key}"]`);extra[c.key]=el?el.value:''});const valNum=v=>{const n=parseFloat(v);return isNaN(n)?0:n};its.push({productCode:codeEl?codeEl.value.trim():'',description:descEl?descEl.value.trim():'',quantity:qtyEl?valNum(qtyEl.value)||1:1,unitPrice:priceEl?valNum(priceEl.value):0,extra,productId:r.getAttribute('data-pid')||null,url:r.getAttribute('data-url')||'',img:_rowImg(r)})});return its}
 function _rowImg(r){const c=r.querySelector('.qimgcell img');return c?c.getAttribute('src'):''}
 // ===== قسم الشركة (تعدد الشركات بعزل كامل) =====
+// اسم الشركة النشطة ثابت في رأس الشريط الجانبي وفي عنوان النافذة — لا يعمل
+// المستخدم على شركة دون أن يراها (كان لا يظهر خارج هذا القسم)
+function coSetBadge(name){
+try{var b=document.getElementById('sbCompany');if(b){b.textContent=name||'';b.style.display=name?'':'none'}}catch(e){}
+try{document.title=name?('ProQuote — '+name):'ProQuote — نظام عروض الأسعار'}catch(e){}
+}
+function coEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+function coSize(b){b=Number(b)||0;return b>=1048576?((Math.round(b/104857.6)/10)+' MB'):Math.max(1,Math.round(b/1024))+' KB'}
+function coWhen(t){if(!t)return'';try{return new Date(t).toLocaleDateString('ar-EG')}catch(e){return''}}
+function coCell(n,l){return '<div style="background:var(--bg0);border:1px solid var(--brd);border-radius:7px;padding:5px 4px;text-align:center"><div style="font-size:13px;font-weight:800;color:var(--t1)">'+(n==null?'—':n)+'</div><div style="font-size:9.5px;color:var(--t3)">'+l+'</div></div>'}
+
 async function rCompL(){
 const PQ=window.proquote;if(!PQ||!PQ.companies)return;
 let cur=null,list=[];
 try{cur=await PQ.companies.current();list=await PQ.companies.list()}catch(e){return}
+coSetBadge(cur?cur.name:'');
 const curEl=document.getElementById('compCur');
-if(curEl&&cur){curEl.innerHTML=`<div style="background:var(--acc2);border:1px solid var(--acc);border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="width:44px;height:44px;border-radius:10px;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px"><i class="fas fa-building"></i></div><div style="flex:1;min-width:160px"><div style="font-size:10px;color:var(--t3);font-weight:700">الشركة الحالية للعمل</div><div style="font-size:17px;font-weight:800;color:var(--acc)">${cur.name}</div></div><span class="stb st-green"><span class="st-dot"></span>افتراضية</span></div>`}
+if(curEl&&cur){curEl.innerHTML=`<div style="background:var(--acc2);border:1px solid var(--acc);border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="width:44px;height:44px;border-radius:10px;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px"><i class="fas fa-building"></i></div><div style="flex:1;min-width:160px"><div style="font-size:10px;color:var(--t3);font-weight:700">الشركة الحالية للعمل</div><div style="font-size:17px;font-weight:800;color:var(--acc)">${coEsc(cur.name)}</div></div><span class="stb st-green"><span class="st-dot"></span>افتراضية</span></div>`}
 const titleEl=document.getElementById('compTitleName');if(titleEl&&cur)titleEl.textContent=cur.name;
 const el=document.getElementById('compList');if(!el)return;
 if(!list.length){el.innerHTML='<div style="text-align:center;padding:36px;color:var(--t3);grid-column:1/-1"><i class="fas fa-building" style="font-size:28px;margin-bottom:6px;opacity:.3"></i><p>لا توجد شركات</p></div>';return}
-el.innerHTML=list.map(c=>{const d=c.createdAt?new Date(c.createdAt).toISOString().slice(0,10):'';
+// معلومات كل شركة من قاعدتها هي — (النشطة تُقرأ من الذاكرة مباشرة فهي الأحدث)
+const infos={};
+await Promise.all(list.map(function(c){return (PQ.companies.inspect?PQ.companies.inspect(c.id):Promise.resolve(null)).then(function(i){infos[c.id]=i||{ok:false}},function(){infos[c.id]={ok:false}})}));
+el.innerHTML=list.map(c=>{
+const d=c.createdAt?new Date(c.createdAt).toISOString().slice(0,10):'';
+const inf=Object.assign({},infos[c.id]||{});
+const isCur=!!(cur&&c.id===cur.id);
+if(inf.ok&&isCur){const s=ls();inf.docName=s.companyName||'';inf.taxNumber=s.taxNumber||'';inf.clients=ld(K.c).length;inf.products=ld(K.p).length;inf.quotes=ld(K.q).length;inf.users=ld(K.usr).length}
+// حالة النسخ الاحتياطي لهذه الشركة
+let bk='<span class="stb" style="background:var(--red2);color:var(--red)"><span class="st-dot"></span>بلا نسخة احتياطية</span>';
+if(inf.ok&&inf.lastBackup){const old=(Date.now()-inf.lastBackup)>48*3600*1000;bk='<span class="stb" style="background:'+(old?'var(--yel2)':'rgba(37,211,102,.12)')+';color:'+(old?'var(--yel)':'#25d366')+'"><span class="st-dot"></span>آخر نسخة '+coWhen(inf.lastBackup)+'</span>'}
+const meta=inf.ok?'<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:9px">'+coCell(inf.clients,'عملاء')+coCell(inf.products,'أصناف')+coCell(inf.quotes,'عروض')+coCell(inf.users,'مستخدمون')+'</div>':'<div style="font-size:10.5px;color:var(--red);margin-bottom:9px"><i class="fas fa-triangle-exclamation"></i> تعذّرت قراءة قاعدة هذه الشركة</div>';
+const extra=inf.ok?'<div style="font-size:10px;color:var(--t3);display:flex;gap:10px;flex-wrap:wrap;margin-bottom:7px"><span><i class="fas fa-database" style="margin-left:3px"></i>قاعدة مستقلة '+coSize(inf.fileBytes)+'</span>'+(inf.taxNumber?'<span>رقم ضريبي: '+coEsc(inf.taxNumber)+'</span>':'')+'<span>'+coEsc(d)+'</span></div>':'';
+const docNm=inf.ok?(inf.docName?(inf.docName!==c.name?'<div style="font-size:10.5px;color:var(--t2);margin-bottom:7px">الاسم بالمستندات: '+coEsc(inf.docName)+'</div>':''):'<div style="font-size:10.5px;color:var(--yel);margin-bottom:7px"><i class="fas fa-circle-info" style="margin-left:3px"></i>اسم الشركة بالمستندات غير محدد — من الإعدادات</div>'):'';
 return `<div class="sc" style="${c.isDefault?'border-color:var(--acc)':''}">
 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div style="width:38px;height:38px;border-radius:9px;background:${c.isDefault?'var(--acc)':'var(--bg0)'};border:1px solid ${c.isDefault?'var(--acc)':'var(--brd)'};color:${c.isDefault?'#fff':'var(--t2)'};display:flex;align-items:center;justify-content:center"><i class="fas fa-building"></i></div>
-<div style="flex:1"><div style="font-size:14px;font-weight:800">${c.name}</div><div style="font-size:10px;color:var(--t3)">${c.isDefault?'★ الشركة الافتراضية':'📅 '+d}</div></div></div>
+<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:800" title="${coEsc(c.name)}">${coEsc(c.name)}</div><div style="font-size:10px;color:var(--t3)">${c.isDefault?'★ الشركة الافتراضية':'📅 '+d}</div></div></div>
+${meta}${extra}${docNm}
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${bk}</div>
 <div style="display:flex;gap:6px"><button class="btn btn-s btn-xs" title="تعديل اسم الشركة" onclick="renComp(${c.id})"><i class="fas fa-pen"></i></button>${c.isDefault?'<button class="btn btn-s btn-xs" style="flex:1;cursor:default;opacity:.75"><i class="fas fa-check"></i>تعمل الآن</button>':`<button class="btn btn-p btn-xs" style="flex:1" onclick="setDefComp(${c.id})"><i class="fas fa-right-left"></i>تعيين كافتراضية والعمل</button><button class="btn btn-d btn-xs" onclick="delComp(${c.id},'${(c.name||'').replace(/'/g,"\\'")}')" title="حذف الشركة وكل بياناتها"><i class="fas fa-trash"></i></button>`}</div>
 </div>`}).join('');
 const b=document.getElementById('compCnt');if(b){b.style.display=list.length>1?'':'none';b.textContent=list.length}
@@ -1966,24 +2051,61 @@ const nm=(document.getElementById('compName').value||'').trim();
 if(!nm){toast('أدخل اسم الشركة','er');return}
 const r=await PQ.companies.create(nm);
 if(!r||!r.ok){toast((r&&r.error)||'تعذر إنشاء الشركة','er');return}
+// شركة جديدة تبدأ بإعداداتها الافتراضية واسمها مملوءاً بالمستندات — بلا أي إعداد من شركة أخرى
+try{if(PQ.companies.seedSettings){const sr=await PQ.companies.seedSettings(r.id,JSON.stringify(Object.assign(ds(),{companyName:r.name})));if(sr&&sr.ok===false)console.warn('[company] seed:',sr.error)}}catch(e){}
 toast('تم إنشاء الشركة: '+r.name,'ok');cm('mCompany');rCompL()
 }
-async function setDefComp(id){
-const PQ=window.proquote;if(!PQ)return;
+// تعيين كافتراضية والعمل: تأكيد داخل البرنامج باسمي الشركة الحالية والهدف
+// (لا يعتمد على حوار النظام) — ثم doSwitchCompany
+let _swTarget=null;
+function setDefComp(id){
+return new Promise(function(res){
+(async function(){
+const PQ=window.proquote;if(!PQ||!PQ.companies)return{ok:false,error:'غير متاح'};
+let list=[],cur=null;
+try{cur=await PQ.companies.current();list=await PQ.companies.list()}catch(e){}
+const t=list.find(function(x){return x.id===id});
+if(!t){toast('الشركة غير موجودة','er');cm('mCoSwitch');return{ok:false,error:'الشركة غير موجودة'}}
+_swTarget=id;
+document.getElementById('coSwFrom').textContent=cur?cur.name:'—';
+document.getElementById('coSwTo').textContent=t.name;
+document.getElementById('coSwOk').onclick=function(){cm('mCoSwitch');res(doSwitchCompany(id))};
+om('mCoSwitch');
+})().catch(function(e){res({ok:false,error:String(e&&e.message||e)})});
+})
+}
+// التبديل الفعلي — لا تُمسح ذاكرة الواجهة هنا أبداً: العلم في العملية الرئيسية هو
+// الذي يفرغها ويملأها من قاعدة الشركة الجديدة عند الإقلاع، فلا يهم ما وصل القرص
+// قبل إعادة التشغيل، وإن فشل التبديل تبقى الواجهة ببياناتها كما هي.
+let _swBusy=false;
+async function doSwitchCompany(id){
+const PQ=window.proquote;
+if(_swBusy)return{ok:false,error:'جارٍ التبديل'};
+_swBusy=true;
+const ov=document.getElementById('swOverlay'),tx=document.getElementById('swOvTxt');
+try{ov.style.display='flex'}catch(e){}
+const say=function(m){try{tx.textContent=m}catch(e){}};
+say('جارٍ حفظ الشركة الحالية بالكامل…');
+// 1) حفظ كامل: كل بيانات الواجهة إلى قاعدة الشركة الحالية قبل أي شيء (دفعة واحدة)
+try{if(window.__pqSyncNow)await window.__pqSyncNow(true)}catch(e){}
+try{sessionStorage.clear()}catch(e){}
 let name='';
 try{const l=await PQ.companies.list();const c=l.find(function(x){return x.id===id});if(c)name=c.name}catch(e){}
-if(!confirm('سيتم عمل ريستارت للبرنامج تلقائياً لبدء العمل بشركتك'+(name?(' «'+name+'»'):'')+' — تأكد من حفظ ما تعمل عليه. متابعة؟'))return;
-try{toast('جارٍ حفظ بيانات الشركة الحالية…','in')}catch(e){}
-// 1) حفظ كامل: دفع كل بيانات الواجهة إلى قاعدة الشركة الحالية قبل أي شيء
-try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);var v=localStorage.getItem(k);if(v!==null&&PQ.storage&&PQ.storage.setItem){await PQ.storage.setItem(k,v)}}}catch(e){}
-// 2) مسح ذاكرة الواجهة (ستُستعاد من قاعدة الشركة الجديدة بعد إعادة التشغيل)
-try{localStorage.clear();sessionStorage.clear()}catch(e){}
-// 3) التبديل الفعلي في الخلفية
+say('جارٍ التبديل إلى «'+name+'»…');
+// 2) التبديل الفعلي في الخلفية (يكتب علم الاسترجاع المعلّق قبل تغيير السجل)
 const r=await PQ.companies.setDefault(id);
-if(!r||!r.ok){toast((r&&r.error)||'تعذر التبديل','er');return}
-// 4) إعادة تشغيل البرنامج بالكامل (لا مجرد إعادة تحميل)
-try{toast('جارٍ إعادة تشغيل البرنامج لبدء عمل شركتك…','ok')}catch(e){}
-setTimeout(function(){try{if(window.__PQ_RELAUNCH_HOOK){window.__PQ_RELAUNCH_HOOK();return}PQ.relaunchApp()}catch(e){try{location.reload()}catch(e2){}}},600)}
+if(!r||!r.ok){_swBusy=false;try{ov.style.display='none'}catch(e){};toast((r&&r.error)||'تعذر التبديل','er');return{ok:false,error:(r&&r.error)||'تعذر التبديل'}}
+// 3) إعادة تشغيل البرنامج بالكامل — يملأ الذاكرة من قاعدة الشركة الجديدة قبل أي شيء
+say('جارٍ إعادة تشغيل البرنامج للعمل بشركة «'+name+'»…');
+await new Promise(function(r){setTimeout(r,600)});
+// (في الفواحص: خطاف بدل إعادة التشغيل الحقيقية)
+if(window.__PQ_RELAUNCH_HOOK){try{window.__PQ_RELAUNCH_HOOK()}catch(e){}_swBusy=false;try{ov.style.display='none'}catch(e){};return{ok:true,name:name,hooked:true}}
+try{await PQ.relaunchApp()}catch(e){
+// تعذر أمر إعادة التشغيل: إعادة تحميل الصفحة تمر بنفس المسار (علم الاسترجاع المعلّق)
+try{location.reload()}catch(e2){_swBusy=false;try{ov.style.display='none'}catch(e3){}}
+}
+return{ok:true,name:name};
+}
 function renComp(id){
 var PQ=window.proquote;if(!PQ||!PQ.companies)return;
 PQ.companies.list().then(function(list){
@@ -1992,9 +2114,10 @@ pqPrompt('تعديل اسم الشركة','الاسم الجديد:',c.name,'',f
 if(!nm||!nm.trim())return;
 PQ.companies.rename(id,nm.trim()).then(function(r){
 if(!r||!r.ok){toast((r&&r.error)||'تعذر التعديل','er');return}
-toast('تم تعديل الاسم إلى: '+r.name,'ok');rCompL()
+// الاسم المطبوع بالمستندات تبعَ لاسم الشركة: تُحدَّث نسخة الواجهة من الإعدادات فوراً
+if(r.patched&&r.settings){try{localStorage.setItem(K.s,r.settings)}catch(e){}}
+toast('تم تعديل الاسم إلى: '+r.name+(r.patched?' — وبالمستندات أيضاً':''),'ok');rCompL()
 })})})}
-
 async function delComp(id,name){
 pqPrompt('حذف الشركة','اكتب اسم الشركة بالضبط للتأكيد:','','حذف الشركة «'+name+'» سيمسح كل بياناتها نهائياً ولا يمكن التراجع.',function(v){
 if((v||'').trim()!==name)return;
@@ -2887,8 +3010,13 @@ const d={id:eid||gid(),code:code,name:nm,description:document.getElementById('pd
 function delP(id){document.getElementById('coMsg').textContent='حذف هذا المنتج؟';document.getElementById('coBtn').onclick=()=>{sv(K.p,ld(K.p).filter(p=>p.id!==id));cm('mCo');toast('تم الحذف','in');rPT()};om('mCo')}
 
 // ===== التصدير والاستيراد =====
-function expAll(){const data={quotes:ld(K.q),techDocs:ld(K.tf),customDocs:ld(K.tc),receiptDocs:ld(K.rc),samples:ld(K.sa),supplyOrders:ld(K.so),returns:ld(K.rt),payments:ld(K.pay),receivables:ld(K.rec),warehouses:ld(K.wh),whItems:ld(K.wi),whMovements:ld(K.wm),tenders:ld(K.td),couriers:ld(K.cr),shipments:ld(K.shp),inouts:ld(K.io),mfgOrders:ld(K.mfg),notes:ld(K.nt),employees:ld(K.emp),receipts:ld(K.rcpt),clients:ld(K.c),products:ld(K.p),documents:ld(K.dc),settings:ls(),nextNum:gn(),techNum:gnN(K.nf),customNum:gnN(K.nc),receiptNum:gnN(K.nr),authNum:gnN(K.na),receiptListNum:gnN(K.nrc),sampleNum:gnN(K.nsa),supplyNum:gnN(K.nso),returnNum:gnN(K.nrt),tenderNum:gnN(K.ntd),shipmentNum:gnN(K.nshp),auNum:gnN(K.nau),ioNum:gnN(K.nio),mfgNum:gnN(K.nmfg),rcptNum:gnN(K.nrcpt),version:'5.4'};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`proquote_backup_${new Date().toISOString().split('T')[0]}.json`;a.click();URL.revokeObjectURL(url);toast('تم التصدير')}
-function impAll(ev){const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=function(e){try{const d=JSON.parse(e.target.result);if(!d.quotes&&!d.clients&&!d.products&&!d.techDocs&&!d.customDocs&&!d.receiptDocs&&!d.documents&&!d.samples&&!d.supplyOrders&&!d.returns&&!d.payments&&!d.receivables&&!d.warehouses&&!d.whItems&&!d.tenders&&!d.couriers&&!d.shipments&&!d.inouts&&!d.mfgOrders&&!d.notes&&!d.employees&&!d.receipts){toast('ملف غير صالح','er');return}document.getElementById('coMsg').textContent='سيتم استبدال جميع البيانات. متأكد؟';document.getElementById('coBtn').onclick=()=>{if(d.quotes)sv(K.q,d.quotes);if(d.techDocs)sv(K.tf,d.techDocs);if(d.customDocs)sv(K.tc,d.customDocs);if(d.receiptDocs)sv(K.rc,d.receiptDocs);if(d.samples)sv(K.sa,d.samples);if(d.supplyOrders)sv(K.so,d.supplyOrders);if(d.returns)sv(K.rt,d.returns);if(d.payments)sv(K.pay,d.payments);if(d.receivables)sv(K.rec,d.receivables);if(d.warehouses)sv(K.wh,d.warehouses);if(d.whItems)sv(K.wi,d.whItems);if(d.whMovements)sv(K.wm,d.whMovements);if(d.tenders)sv(K.td,d.tenders);if(d.couriers)sv(K.cr,d.couriers);if(d.shipments)sv(K.shp,d.shipments);if(d.inouts)sv(K.io,d.inouts);if(d.mfgOrders)sv(K.mfg,d.mfgOrders);if(d.notes)sv(K.nt,d.notes);if(d.employees)sv(K.emp,d.employees);if(d.receipts)sv(K.rcpt,d.receipts);if(d.clients)sv(K.c,d.clients);if(d.products)sv(K.p,d.products);if(d.documents)sv(K.dc,d.documents);if(d.settings)sv(K.s,d.settings);if(d.nextNum)localStorage.setItem(K.n,String(d.nextNum));if(d.techNum)localStorage.setItem(K.nf,String(d.techNum));if(d.customNum)localStorage.setItem(K.nc,String(d.customNum));if(d.receiptNum)localStorage.setItem(K.nr,String(d.receiptNum));if(d.authNum)localStorage.setItem(K.na,String(d.authNum));if(d.receiptListNum)localStorage.setItem(K.nrc,String(d.receiptListNum));if(d.sampleNum)localStorage.setItem(K.nsa,String(d.sampleNum));if(d.supplyNum)localStorage.setItem(K.nso,String(d.supplyNum));if(d.returnNum)localStorage.setItem(K.nrt,String(d.returnNum));if(d.tenderNum)localStorage.setItem(K.ntd,String(d.tenderNum));if(d.shipmentNum)localStorage.setItem(K.nshp,String(d.shipmentNum));if(d.auNum)localStorage.setItem(K.nau,String(d.auNum));if(d.ioNum)localStorage.setItem(K.nio,String(d.ioNum));if(d.mfgNum)localStorage.setItem(K.nmfg,String(d.mfgNum));if(d.rcptNum)localStorage.setItem(K.nrcpt,String(d.rcptNum));cm('mCo');toast('تم الاستيراد');go('dash')};om('mCo')}catch(err){toast('خطأ في الملف','er')}};r.readAsText(f);ev.target.value=''}
+function expAll(){const data={quotes:ld(K.q),techDocs:ld(K.tf),customDocs:ld(K.tc),receiptDocs:ld(K.rc),samples:ld(K.sa),supplyOrders:ld(K.so),returns:ld(K.rt),payments:ld(K.pay),receivables:ld(K.rec),warehouses:ld(K.wh),whItems:ld(K.wi),whMovements:ld(K.wm),tenders:ld(K.td),couriers:ld(K.cr),shipments:ld(K.shp),inouts:ld(K.io),mfgOrders:ld(K.mfg),notes:ld(K.nt),employees:ld(K.emp),receipts:ld(K.rcpt),clients:ld(K.c),products:ld(K.p),documents:ld(K.dc),settings:ls(),nextNum:gn(),techNum:gnN(K.nf),customNum:gnN(K.nc),receiptNum:gnN(K.nr),authNum:gnN(K.na),receiptListNum:gnN(K.nrc),sampleNum:gnN(K.nsa),supplyNum:gnN(K.nso),returnNum:gnN(K.nrt),tenderNum:gnN(K.ntd),shipmentNum:gnN(K.nshp),auNum:gnN(K.nau),ioNum:gnN(K.nio),mfgNum:gnN(K.nmfg),rcptNum:gnN(K.nrcpt),version:'5.4',company:((document.getElementById('sbCompany')||{}).textContent||''),companyId:localStorage.getItem('pq5_cid')||null};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`proquote_backup_${new Date().toISOString().split('T')[0]}.json`;a.click();URL.revokeObjectURL(url);toast('تم التصدير')}
+function impAll(ev){const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=function(e){try{const d=JSON.parse(e.target.result);if(!d.quotes&&!d.clients&&!d.products&&!d.techDocs&&!d.customDocs&&!d.receiptDocs&&!d.documents&&!d.samples&&!d.supplyOrders&&!d.returns&&!d.payments&&!d.receivables&&!d.warehouses&&!d.whItems&&!d.tenders&&!d.couriers&&!d.shipments&&!d.inouts&&!d.mfgOrders&&!d.notes&&!d.employees&&!d.receipts){toast('ملف غير صالح','er');return}
+// ملف تصدير يخص شركة أخرى: لا يُستورد فوق الشركة الحالية إلا بكتابة اسمها تأكيداً
+var _cid=localStorage.getItem('pq5_cid'),_cn=(document.getElementById('sbCompany')||{}).textContent||'';
+if(d.companyId!=null&&_cid&&String(d.companyId)!==_cid&&String(d.company||'')!==_cn){pqPrompt('ملف يخص شركة أخرى','اكتب اسم الشركة الحالية «'+_cn+'» للتأكيد:','','هذا الملف تصديرٌ للشركة «'+(d.company||('#'+d.companyId))+'». استيراده سيستبدل بيانات وإعدادات الشركة الحالية «'+_cn+'» بمحتواه.',function(v){if((v||'').trim()!==_cn){toast('الاسم غير مطابق — لم يُستورد الملف','er');return}pqImpApply(d)});return}
+pqImpApply(d);
+function pqImpApply(d){document.getElementById('coMsg').textContent='سيتم استبدال جميع البيانات. متأكد؟';document.getElementById('coBtn').onclick=()=>{if(d.quotes)sv(K.q,d.quotes);if(d.techDocs)sv(K.tf,d.techDocs);if(d.customDocs)sv(K.tc,d.customDocs);if(d.receiptDocs)sv(K.rc,d.receiptDocs);if(d.samples)sv(K.sa,d.samples);if(d.supplyOrders)sv(K.so,d.supplyOrders);if(d.returns)sv(K.rt,d.returns);if(d.payments)sv(K.pay,d.payments);if(d.receivables)sv(K.rec,d.receivables);if(d.warehouses)sv(K.wh,d.warehouses);if(d.whItems)sv(K.wi,d.whItems);if(d.whMovements)sv(K.wm,d.whMovements);if(d.tenders)sv(K.td,d.tenders);if(d.couriers)sv(K.cr,d.couriers);if(d.shipments)sv(K.shp,d.shipments);if(d.inouts)sv(K.io,d.inouts);if(d.mfgOrders)sv(K.mfg,d.mfgOrders);if(d.notes)sv(K.nt,d.notes);if(d.employees)sv(K.emp,d.employees);if(d.receipts)sv(K.rcpt,d.receipts);if(d.clients)sv(K.c,d.clients);if(d.products)sv(K.p,d.products);if(d.documents)sv(K.dc,d.documents);if(d.settings)sv(K.s,d.settings);if(d.nextNum)localStorage.setItem(K.n,String(d.nextNum));if(d.techNum)localStorage.setItem(K.nf,String(d.techNum));if(d.customNum)localStorage.setItem(K.nc,String(d.customNum));if(d.receiptNum)localStorage.setItem(K.nr,String(d.receiptNum));if(d.authNum)localStorage.setItem(K.na,String(d.authNum));if(d.receiptListNum)localStorage.setItem(K.nrc,String(d.receiptListNum));if(d.sampleNum)localStorage.setItem(K.nsa,String(d.sampleNum));if(d.supplyNum)localStorage.setItem(K.nso,String(d.supplyNum));if(d.returnNum)localStorage.setItem(K.nrt,String(d.returnNum));if(d.tenderNum)localStorage.setItem(K.ntd,String(d.tenderNum));if(d.shipmentNum)localStorage.setItem(K.nshp,String(d.shipmentNum));if(d.auNum)localStorage.setItem(K.nau,String(d.auNum));if(d.ioNum)localStorage.setItem(K.nio,String(d.ioNum));if(d.mfgNum)localStorage.setItem(K.nmfg,String(d.mfgNum));if(d.rcptNum)localStorage.setItem(K.nrcpt,String(d.rcptNum));cm('mCo');toast('تم الاستيراد');go('dash')};om('mCo')}}catch(err){toast('خطأ في الملف','er')}};r.readAsText(f);ev.target.value=''}
 
 // ===== الإعدادات =====
 function ldSF(){const s=ls();document.getElementById('sn').value=s.companyName||'';document.getElementById('stx').value=s.taxNumber||'';document.getElementById('scr').value=s.commercialRegister||'';document.getElementById('sp').value=s.phone||'';document.getElementById('sap').value=s.additionalPhone||'';document.getElementById('sfx').value=s.fax||'';document.getElementById('se').value=s.email||'';document.getElementById('sw').value=s.website||'';document.getElementById('sa').value=s.address||'';document.getElementById('sqshpLbl').value=s.shippingLabel||'';document.getElementById('sqtx').value=s.quotationText||'';const _tplC=TP[s.template||'classic'].totC;document.getElementById('sqcl').value=(s.quotationColor&&s.quotationColor.trim())?s.quotationColor:_tplC;document.getElementById('sqsz').value=s.quotationSize||0;const tks=['pay','del','war','ret','dim','col','gen'];tks.forEach(k=>{document.getElementById('t_'+k).value=s['t_'+k]||'';document.getElementById('tl_'+k).value=s['tl_'+k]||''});document.getElementById('te').checked=s.termsEnabled!==false;document.getElementById('tLayout').value=s.termsLayout||'2';document.getElementById('tBars').value=s.termsBars!==false?'1':'0';document.getElementById('scu').value=s.currency||'SAR';document.getElementById('str').value=s.taxRate??15;document.getElementById('svl').value=s.validity??30;document.getElementById('spx').value=s.prefix||'QT';const _lwaCC=document.getElementById('swaCC');if(_lwaCC)_lwaCC.value=s.countryCode||'20';const _lshSize=document.getElementById('sshSize');if(_lshSize)_lshSize.value=s.shareIconSize||'sm';document.getElementById('fhf').value=s.headingFont||'Tajawal';document.getElementById('fbf').value=s.bodyFont||'Tajawal';document.getElementById('fhs').value=s.headingSize||22;document.getElementById('fbs').value=s.bodySize||13;const _lccl=document.getElementById('cclEnabled');if(_lccl){const cc=s.custColors||{};_lccl.checked=cc.enabled===true;document.getElementById('cclHeading').value=cc.heading||'#1a1a2e';document.getElementById('cclTableText').value=cc.tableText||'#333333';document.getElementById('cclTableHead').value=cc.tableHead||'#555555'}const _lhpr=document.getElementById('hPhoneRow');if(_lhpr){_lhpr.checked=s.hPhoneRow===true;document.getElementById('hWebRow').checked=s.hWebRow===true;document.getElementById('hRegsRow').checked=s.hRegsRow===true;document.getElementById('hTitlePos').value=s.hTitlePos||'side'}const spx2=document.getElementById('spx2');if(spx2)spx2.value=s.prefix||'QT';document.getElementById('stfpx').value=s.techPrefix||'TN';document.getElementById('scupx').value=s.customPrefix||'LT';document.getElementById('srcpx').value=s.receiptPrefix||'RC';document.getElementById('sautpx').value=s.authPrefix||'PO';const _ssapx=document.getElementById('ssapx');if(_ssapx)_ssapx.value=s.saPrefix||'SP';const _ssopx=document.getElementById('ssopx');if(_ssopx)_ssopx.value=s.soPrefix||'PO';const _srtpx=document.getElementById('srtpx');if(_srtpx)_srtpx.value=s.rtPrefix||'RT';const _stdpx=document.getElementById('stdpx');if(_stdpx)_stdpx.value=s.tdPrefix||'TD';const _sshppx=document.getElementById('sshppx');if(_sshppx)_sshppx.value=s.shpPrefix||'SH';const _saupx=document.getElementById('saupx');if(_saupx)_saupx.value=s.auPrefix||'AU';const _siopx=document.getElementById('siopx');if(_siopx)_siopx.value=s.ioPrefix||'IO';const _smfgpx=document.getElementById('smfgpx');if(_smfgpx)_smfgpx.value=s.mfgPrefix||'WO';const _sp2p=document.getElementById('sp2pName');if(_sp2p)_sp2p.value=s.p2pName||'';const _slang=document.getElementById('slang');if(_slang)_slang.value=s.lang||'ar';var _scl=document.getElementById('sCompanyLoc');if(_scl)_scl.value=s.companyLocation||'';var _sidc=document.getElementById('sInDriveCountry');if(_sidc)_sidc.value=s.inDriveCountry||'eg';var _suc=document.getElementById('sUberCountry');if(_suc)_suc.value=s.uberCountry||'eg';const _sp=document.getElementById('sqShowStatusPill');if(_sp)_sp.checked=s.qShowStatusPill===true;document.getElementById('stftx').value=s.techText||'';document.getElementById('srctx').value=s.receiptText||'';document.getElementById('sautx').value=s.authText||'';const _ssatx=document.getElementById('ssatx');if(_ssatx)_ssatx.value=s.saText||'عينات';const _ssotx=document.getElementById('ssotx');if(_ssotx)_ssotx.value=s.soText||'أمر توريد';const _srttx=document.getElementById('srttx');if(_srttx)_srttx.value=s.rtText||'مرتجع';document.getElementById('stfCode').checked=s.techShowCode!==false;document.getElementById('stfQR').checked=s.techShowQR!==false;document.getElementById('sAuthN').value=s.authSignerName||'';document.getElementById('sAuthT').value=s.authSignerTitle||'';document.getElementById('srcBody').value=s.defaultReceiptBody||ds().defaultReceiptBody;document.getElementById('sauBody').value=s.defaultAuthBody||ds().defaultAuthBody;const _snxt=document.getElementById('snext');if(_snxt)_snxt.value=gn();
@@ -2922,7 +3050,11 @@ const sqExtraDefV=document.getElementById('sqExtraDef');const qExtraNames=(sqExt
 const stfExtraDefV=document.getElementById('stfExtraDef');const tfExtraNames=(stfExtraDefV?stfExtraDefV.value:'').split(/[،,]/).map(x=>x.trim()).filter(Boolean);s.tfExtraCols=tfExtraNames.map((nm,i)=>{const ex=(s.tfExtraCols||[])[i];return{key:ex&&ex.key||('c'+i+Date.now().toString(36).substr(-4)),name:nm,price:ex&&ex.price||false,qty:ex&&ex.qty||false}});
 sv(K.s,s);toast('تم الحفظ');updDash()}
 function rstAll(){document.getElementById('delAllTxt').value='';const b=document.getElementById('delAllGo');b.disabled=true;b.style.opacity='.5';om('mDelAll');setTimeout(()=>document.getElementById('delAllTxt').focus(),100)}
-function doRstAll(){Object.values(K).forEach(k=>localStorage.removeItem(k));cm('mDelAll');toast('تم حذف جميع البيانات','in');setTimeout(()=>location.reload(),400)}
+// حذف جميع بيانات الشركة النشطة: من الذاكرة ومن قاعدتها معاً —
+// (كان يمسح الذاكرة فقط، فكانت البيانات المحذوفة تعود بعد التبديل بين الشركات)
+async function doRstAll(){var ks=Object.values(K);ks.forEach(k=>localStorage.removeItem(k));cm('mDelAll');
+try{if(window.proquote&&window.proquote.storage&&window.proquote.storage.removeKeys)await window.proquote.storage.removeKeys(ks)}catch(e){}
+toast('تم حذف جميع البيانات','in');setTimeout(()=>location.reload(),400)}
 
 // ===== استيراد/تصدير المنتجات =====
 async function downloadProductTemplate(){
@@ -3057,8 +3189,9 @@ async function pqBackupCreate(){
   if(!window.PQBackup){toast('النسخ الاحتياطي متاح فقط في التطبيق المُثبَّت','in');return}
   toast('جارٍ إنشاء النسخة الاحتياطية...','in');
   try{
-    // فرض مزامنة localStorage → ملف البيانات قبل النسخ الاحتياطي
-    if(window.proquote && window.proquote.storage){
+    // فرض مزامنة الذاكرة → قاعدة الشركة قبل النسخة الاحتياطية (دفعة واحدة)
+    if(window.__pqSyncNow){ await window.__pqSyncNow(true); }
+    else if(window.proquote && window.proquote.storage){
       for(let i=0;i<localStorage.length;i++){
         const k=localStorage.key(i); const v=localStorage.getItem(k);
         if(v!==null) await window.proquote.storage.setItem(k,v);
@@ -3070,20 +3203,35 @@ async function pqBackupCreate(){
     else{toast('فشل: '+(r.error||'خطأ غير معروف'),'er')}
   }catch(e){toast('خطأ: '+e.message,'er')}
 }
+// بعد استعادة نسخة إلى القاعدة: تُعاد تهيئة الذاكرة من القاعدة عند الإقلاع القادم
+// (علم استرجاع معلّق في العملية الرئيسية) — لا بمسح يدوي قد لا يصل القرص
+async function pqFinishRestore(keyCount){
+  // لا دفعة من الذاكرة القديمة فوق القاعدة المستعادة (يُمسح مع إعادة التحميل)
+  try{localStorage.setItem('pq5_boot_err','1')}catch(e){}
+  let flagged=false;
+  try{if(window.proquote&&window.proquote.storage&&window.proquote.storage.reloadFromDb){await window.proquote.storage.reloadFromDb();flagged=true}}catch(e){}
+  if(!flagged){try{localStorage.clear()}catch(e2){}}
+  toast('تمت الاستعادة ('+keyCount+' عنصر). سيُعاد التحميل.','ok');
+  setTimeout(()=>location.reload(),1200)
+}
+// نسخة تخص شركة أخرى: لا تُستبدل بها بيانات الشركة الحالية إلا بكتابة اسم الشركة الحالية تأكيداً
+function pqForeignRestoreConfirm(r){
+  pqPrompt('نسخة تخص شركة أخرى','اكتب اسم الشركة الحالية «'+r.currentCompany+'» للتأكيد:', '', 'هذه النسخة احتياطية للشركة «'+r.backupCompany+'». استعادتها هنا ستستبدل كل بيانات وإعدادات الشركة الحالية «'+r.currentCompany+'» بمحتواها.', function(v){
+    if((v||'').trim()!==r.currentCompany){toast('الاسم غير مطابق — لم تُستعد النسخة','er');return}
+    (async function(){toast('جارٍ الاستعادة...','in');
+      try{const rr=await window.PQBackup.restore(undefined,{force:true});if(rr&&rr.success)await pqFinishRestore(rr.keyCount);else toast('فشل الاستعادة: '+((rr&&rr.error)||'خطأ'),'er')}catch(e){toast('خطأ: '+e.message,'er')}})();
+  })
+}
 async function pqBackupRestore(){
   if(!window.PQBackup){toast('الاستعادة متاحة فقط في التطبيق المُثبَّت','in');return}
-  document.getElementById('coMsg').textContent='سيتم استبدال كل البيانات الحالية بالنسخة الاحتياطية. متأكد؟';
+  document.getElementById('coMsg').textContent='سيتم استبدال كل البيانات الحالية للشركة المفتوحة بالنسخة الاحتياطية. متأكد؟';
   document.getElementById('coBtn').onclick=async()=>{
     cm('mCo');toast('اختر ملف النسخة الاحتياطية...','in');
     try{
       const r=await window.PQBackup.restore();
       if(r.canceled){return}
-      if(r.success){
-        // مسح localStorage الحالي ليُسترجع من ملف البيانات بعد reload
-        try{localStorage.clear()}catch(e){}
-        toast('تمت الاستعادة ('+r.keyCount+' عنصر). سيُعاد التحميل.','ok');
-        setTimeout(()=>location.reload(),1200)
-      }
+      if(r.foreign){pqForeignRestoreConfirm(r);return}
+      if(r.success){await pqFinishRestore(r.keyCount)}
       else{toast('فشل الاستعادة: '+(r.error||'خطأ'),'er')}
     }catch(e){toast('خطأ: '+e.message,'er')}
   };
@@ -4688,29 +4836,40 @@ pvId=null;_pvCurDoc={kind:'clcard',id};document.getElementById('pvGenBtns').styl
 
 // ============================================================
 const P2P={peers:[],cfg:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]},_snap:null};
+// رقم الشركة النشطة على هذا الجهاز — تحملُه كل رسالة مزامنة (بين الأجهزة وفي السحابة):
+// لا تُزامَن بيانات شركة مع جهاز أو مع صفوف سحابية تخص شركة أخرى.
+// (بلا رقم — فواحص مستقلة — يبقى السلوك كما هو بلا تمييز)
+function _pqCid(){try{return localStorage.getItem('pq5_cid')||''}catch(e){return''}}
+function _cldK(k){return _pqCid()?('c'+_pqCid()+':'+k):k}
+function _cldUn(k){return String(k).replace(/^c\d+:/,'')}
 function p2pName(){const s=ls();if(!s.p2pName){s.p2pName='ProQuote-'+String(Math.floor(1000+Math.random()*9000));sv(K.s,s)}return s.p2pName}
 function _p2pB64(o){return btoa(unescape(encodeURIComponent(JSON.stringify(o))))}
 function _p2pUnB64(s){return JSON.parse(decodeURIComponent(escape(atob(String(s).trim()))))}
 function _p2pWaitIce(pc){return new Promise(res=>{if(pc.iceGatheringState==='complete')return res();let done=false;const fin=()=>{if(done)return;done=true;clearTimeout(to);res()};const to=setTimeout(fin,4500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete')fin()})})}
 function _p2pAttach(pc,dc,peer){peer.pc=pc;peer.dc=dc;peer.state='connecting';
-dc.onopen=()=>{peer.state='connected';peer.at=Date.now();try{dc.send(JSON.stringify({t:'hello',name:p2pName()}))}catch(e){}p2pSendFull(peer);p2pRenderPeers();toast('\u062A\u0645 \u0627\u0644\u0631\u0628\u0637 \u0645\u0639: '+(peer.name||'\u062C\u0647\u0627\u0632'),'ok')};
+dc.onopen=()=>{peer.state='connected';peer.at=Date.now();
+// جهاز يعمل بشركة أخرى (أو إصدار لا يعرّف الشركة): لا مزامنة — لا يُرسل إليه شيء ولا يُطبَّق ما يرسله
+if(_pqCid()&&peer.cid!==_pqCid()){peer.state='foreign';try{dc.send(JSON.stringify({t:'foreign',name:p2pName(),cid:_pqCid()}))}catch(e){};setTimeout(function(){try{dc.close();pc.close()}catch(e){}},400);p2pRenderPeers();toast('الجهاز «'+(peer.name||'جهة')+'» يعمل بشركة مختلفة — لا تُزامَن بيانات الشركات ببعضها','er');return}
+try{dc.send(JSON.stringify({t:'hello',name:p2pName(),cid:_pqCid()}))}catch(e){}p2pSendFull(peer);p2pRenderPeers();toast('\u062A\u0645 \u0627\u0644\u0631\u0628\u0637 \u0645\u0639: '+(peer.name||'\u062C\u0647\u0627\u0632'),'ok')};
 dc.onmessage=e=>{try{p2pOnMsg(peer,JSON.parse(e.data))}catch(err){}};
-dc.onclose=()=>{peer.state='closed';p2pRenderPeers();toast('\u0627\u0646\u0642\u0637\u0639 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 '+(peer.name||'\u062C\u0647\u0627\u0632'),'er')};
+dc.onclose=()=>{if(peer.state==='foreign'){peer.state='closed';p2pRenderPeers();return}peer.state='closed';p2pRenderPeers();toast('\u0627\u0646\u0642\u0637\u0639 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0640 '+(peer.name||'\u062C\u0647\u0627\u0632'),'er')};
 p2pRenderPeers()}
 function p2pNewOffer(){const pc=new RTCPeerConnection(P2P.cfg);const dc=pc.createDataChannel('pq-sync',{ordered:true});const peer={id:gid(),name:'',state:'pending'};P2P.peers.push(peer);_p2pAttach(pc,dc,peer);
-return pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>_p2pWaitIce(pc)).then(()=>_p2pB64({t:'o',sdp:pc.localDescription.sdp,name:p2pName()}))}
-function p2pAcceptOffer(codeTxt){const o=_p2pUnB64(codeTxt);const pc=new RTCPeerConnection(P2P.cfg);const peer={id:gid(),name:o.name||'',state:'pending'};P2P.peers.push(peer);pc.ondatachannel=e=>_p2pAttach(pc,e.channel,peer);
-return pc.setRemoteDescription({type:'offer',sdp:o.sdp}).then(()=>pc.createAnswer()).then(a=>pc.setLocalDescription(a)).then(()=>_p2pWaitIce(pc)).then(()=>_p2pB64({t:'a',sdp:pc.localDescription.sdp,name:p2pName()}))}
-function p2pAcceptAnswer(codeTxt){const a=_p2pUnB64(codeTxt);const peer=P2P.peers.filter(p=>p.state==='pending'||p.state==='connecting').find(p=>p.pc);if(!peer||!peer.pc)return Promise.reject(new Error('\u0644\u0627 \u064A\u0648\u062C\u062F \u0631\u0628\u0637 \u0642\u064A\u062F \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631'));peer.name=a.name||peer.name;return peer.pc.setRemoteDescription({type:'answer',sdp:a.sdp})}
-function p2pSendFull(peer){const keys={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('pq5_')===0&&k!=='pq5_s')keys[k]=localStorage.getItem(k)}try{peer.dc.send(JSON.stringify({t:'full',keys}))}catch(e){}}
-function p2pBroadcastKey(k,v){if(!k||k.indexOf('pq5_')!==0||k==='pq5_s')return;P2P.peers.forEach(p=>{if(p.state==='connected'&&p.dc&&p.dc.readyState==='open'){try{p.dc.send(JSON.stringify({t:'kv',k,v}))}catch(e){}}})}
-function p2pBroadcastToast(msg,lv){P2P.peers.forEach(p=>{if(p.state==='connected'&&p.dc&&p.dc.readyState==='open'){try{p.dc.send(JSON.stringify({t:'toast',msg,lv}))}catch(e){}}})}
+return pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>_p2pWaitIce(pc)).then(()=>_p2pB64({t:'o',sdp:pc.localDescription.sdp,name:p2pName(),cid:_pqCid()}))}
+function p2pAcceptOffer(codeTxt){const o=_p2pUnB64(codeTxt);const pc=new RTCPeerConnection(P2P.cfg);const peer={id:gid(),name:o.name||'',state:'pending',cid:o.cid||''};P2P.peers.push(peer);pc.ondatachannel=e=>_p2pAttach(pc,e.channel,peer);
+return pc.setRemoteDescription({type:'offer',sdp:o.sdp}).then(()=>pc.createAnswer()).then(a=>pc.setLocalDescription(a)).then(()=>_p2pWaitIce(pc)).then(()=>_p2pB64({t:'a',sdp:pc.localDescription.sdp,name:p2pName(),cid:_pqCid()}))}
+function p2pAcceptAnswer(codeTxt){const a=_p2pUnB64(codeTxt);const peer=P2P.peers.filter(p=>p.state==='pending'||p.state==='connecting').find(p=>p.pc);if(!peer||!peer.pc)return Promise.reject(new Error('\u0644\u0627 \u064A\u0648\u062C\u062F \u0631\u0628\u0637 \u0642\u064A\u062F \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631'));peer.name=a.name||peer.name;peer.cid=a.cid||peer.cid||'';return peer.pc.setRemoteDescription({type:'answer',sdp:a.sdp})}
+function p2pSendFull(peer){const keys={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('pq5_')===0&&k!=='pq5_s'&&k!=='pq5_cid')keys[k]=localStorage.getItem(k)}try{peer.dc.send(JSON.stringify({t:'full',keys,cid:_pqCid()}))}catch(e){}}
+function p2pBroadcastKey(k,v){if(!k||k.indexOf('pq5_')!==0||k==='pq5_s'||k==='pq5_cid')return;P2P.peers.forEach(p=>{if(p.state==='connected'&&p.dc&&p.dc.readyState==='open'){try{p.dc.send(JSON.stringify({t:'kv',k,v,cid:_pqCid()}))}catch(e){}}})}
+function p2pBroadcastToast(msg,lv){P2P.peers.forEach(p=>{if(p.state==='connected'&&p.dc&&p.dc.readyState==='open'){try{p.dc.send(JSON.stringify({t:'toast',msg,lv,cid:_pqCid()}))}catch(e){}}})}
 function p2pOnMsg(peer,m){if(!m||!m.t)return;
+// رسالة من جهاز بشركة أخرى (أو بلا رقم شركة): لا تُطبَّق مهما كان نوعها
+if(_pqCid()&&String(m.cid||'')!==_pqCid()){if(m.t==='foreign'){peer.state='foreign';p2pRenderPeers();toast('الجهاز «'+(peer.name||'جهة')+'» يعمل بشركة مختلفة — أُغلقت المزامنة بينهما','er');try{peer.dc.close()}catch(e){}}return}
 if(m.t==='hello'){peer.name=m.name||peer.name;p2pRenderPeers();return}
 if(m.t==='full'){Object.keys(m.keys||{}).forEach(k=>p2pApplyKey(k,m.keys[k]));cntBadge();return}
 if(m.t==='kv'){p2pApplyKey(m.k,m.v);cntBadge();return}
 if(m.t==='toast'){window._toastRemote=true;toast('['+(peer.name||'\u062C\u0647\u0627\u0632')+'] '+m.msg,m.lv||'in')}}
-function p2pApplyKey(k,v){if(!k||k.indexOf('pq5_')!==0||k==='pq5_s')return;const cur=localStorage.getItem(k);if(cur===v)return;
+function p2pApplyKey(k,v){if(!k||k.indexOf('pq5_')!==0||k==='pq5_s'||k==='pq5_cid')return;const cur=localStorage.getItem(k);if(cur===v)return;
 if(/^pq5_n/.test(k)){const a=parseInt(cur||'0',10),b=parseInt(v||'0',10);if(!isNaN(b)&&b>a)localStorage.setItem(k,v);return}
 let ca,cb;try{ca=cur?JSON.parse(cur):null;cb=JSON.parse(v)}catch(e){localStorage.setItem(k,v);return}
 if(Array.isArray(ca)&&Array.isArray(cb)){const map={};ca.forEach(x=>{if(x&&x.id)map[x.id]=x});cb.forEach(x=>{if(!x||!x.id)return;const old=map[x.id];if(!old||(x.at||0)>=(old.at||0))map[x.id]=x});localStorage.setItem(k,JSON.stringify(Object.values(map)));return}
@@ -5570,13 +5729,14 @@ setInterval(function(){try{saRenderAlerts()}catch(e){}},3600000);
 // ===== المزامنة السحابية (Supabase REST — أونلاين/أوفلاين) =====
 const CLD={on:false,url:'',key:'',dev:'',snap:null,busy:false,lastSync:null};
 function _cldHeaders(){return {'apikey':CLD.key,'Authorization':'Bearer '+CLD.key,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'}}
-function _cldKeys(){const ks={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('pq5_')===0&&k!=='pq5_s')ks[k]=localStorage.getItem(k)}return ks}
+// مفاتيح الواجهة بمساحة أسماء الشركة (مثل c7:pq5_c): فلا تتداخل شركات نفس المشروع السحابي
+function _cldKeys(){const ks={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('pq5_')===0&&k!=='pq5_s'&&k!=='pq5_cid')ks[_cldK(k)]=localStorage.getItem(k)}return ks}
 async function _cldPushUsers(){try{const s=ls();const url=(s.cloudUrl||'').replace(/\/$/,'');const key=s.cloudKey||'';if(!url||!key||!s.cloudOn)return;
 const usrs=localStorage.getItem('pq5_usr');if(!usrs)return;
-const r=await fetch(url+'/rest/v1/pq_state',{method:'POST',headers:{'Authorization':'Bearer '+key,'apikey':key,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify([{key:'pq5_usr',val:usrs,updated_at:new Date().toISOString(),device:'admin'}])});
+const r=await fetch(url+'/rest/v1/pq_state',{method:'POST',headers:{'Authorization':'Bearer '+key,'apikey':key,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify([{key:_cldK('pq5_usr'),val:usrs,updated_at:new Date().toISOString(),device:'admin'}])});
 if(r.ok)console.log('[users] pushed to cloud')}catch(e){}}
 async function _cldPullUsers(){try{const s=ls();const url=(s.cloudUrl||'').replace(/\/$/,'');const key=s.cloudKey||'';if(!url||!key)return null;
-const r=await fetch(url+'/rest/v1/pq_state?key=eq.pq5_usr&select=val',{headers:{'Authorization':'Bearer '+key,'apikey':key}});
+const r=await fetch(url+'/rest/v1/pq_state?key=eq.'+encodeURIComponent(_cldK('pq5_usr'))+'&select=val',{headers:{'Authorization':'Bearer '+key,'apikey':key}});
 if(!r.ok)return null;const rows=await r.json();if(!Array.isArray(rows)||!rows.length)return null;return rows[0].val}catch(e){return null}}
 function pairMake(){const s=ls();const u=(document.getElementById('sbUrl').value||'').trim()||s.cloudUrl||'';const k=(document.getElementById('sbKey').value||'').trim()||s.cloudKey||'';if(!u||!k){toast('أدخل رابط Supabase والمفتاح العام أولاً','er');return}const code='PQP1:'+_p2pB64({v:1,url:u.replace(/\/$/,''),key:k});const ta=document.getElementById('pairCode');if(!ta)return;ta.value=code;const qi=document.getElementById('pairQR');if(qi){try{qi.src=mkQR(code,4);qi.style.display=''}catch(e){qi.style.display='none'}}om('mPair')}
 function pairCopy(){const v=document.getElementById('pairCode').value||'';if(!v)return;try{navigator.clipboard.writeText(v).then(function(){toast('تم نسخ رمز الإقران — أرسله للموظف','ok')},function(){toast('انسخ الرمز يدوياً من الصندوق','in')})}catch(e){try{const ta=document.getElementById('pairCode');ta.select();document.execCommand('copy');toast('تم نسخ رمز الإقران','ok')}catch(e2){toast('انسخ الرمز يدوياً من الصندوق','in')}}}
@@ -5587,9 +5747,10 @@ function settingsPairApply(){const inp=document.getElementById('sbPairIn');const
 
 function cloudStatus(txt,color){const el=document.getElementById('cloudStat');if(!el)return;el.textContent=txt;el.style.color=color||'var(--t3)'}
 async function cloudPull(){if(!CLD.on||CLD.busy)return false;CLD.busy=true;try{
-const r=await fetch(CLD.url+'/rest/v1/pq_state?select=key,val',{headers:_cldHeaders()});
+// تُجلب صفوف هذه الشركة فقط (مساحة أسمائها) — وإن أعاد الخادم غيرها لا تُطبَّق
+const r=await fetch(CLD.url+'/rest/v1/pq_state?select=key,val'+(_pqCid()?('&key=like.'+encodeURIComponent('c'+_pqCid()+':*')):''),{headers:_cldHeaders()});
 if(!r.ok)throw new Error('HTTP '+r.status);
-const rows=await r.json();let n=0;(rows||[]).forEach(function(row){if(row&&row.key){p2pApplyKey(row.key,row.val);n++}});
+const rows=await r.json();let n=0;(rows||[]).forEach(function(row){if(!row||!row.key)return;if(_pqCid()&&String(row.key).indexOf('c'+_pqCid()+':')!==0)return;p2pApplyKey(_cldUn(row.key),row.val);n++});
 if(n){cntBadge();try{rAdmL&&rAdmL()}catch(e){}}CLD.lastSync=Date.now();return true}catch(e){cloudStatus('تعذّر الاتصال بالسحابة — أوفلاين','var(--red)');return false}finally{CLD.busy=false}}
 async function cloudPush(){if(!CLD.on||CLD.busy)return false;CLD.busy=true;try{
 const ks=_cldKeys();const out=[];
@@ -5617,8 +5778,9 @@ try{usrBoot()}catch(e){}
 try{_csInitAll()}catch(e){}
 try{_soInitAll()}catch(e){}
 try{cloudBoot()}catch(e){}
+// اسم الشركة النشطة في الشريط الجانبي وعنوان النافذة منذ البدء
+try{if(window.proquote&&window.proquote.companies&&window.proquote.companies.current){window.proquote.companies.current().then(function(c){coSetBadge(c?c.name:'')}).catch(function(){})}else{coSetBadge('')}}catch(e){}
 </script>
-
 <!-- بانر التحديث التلقائي (يظهر عند توفر إصدار جديد على GitHub) -->
 <div id="updBanner" style="display:none;position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:10060;background:var(--bg1);border:1px solid var(--acc);border-radius:12px;padding:10px 16px;box-shadow:0 10px 40px rgba(0,0,0,.55);max-width:min(560px,92vw);text-align:center">
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center">

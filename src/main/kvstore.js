@@ -13,6 +13,7 @@ const Database = require('better-sqlite3');
 function createKvStore(opts) {
   const { dbFile, backupDir } = opts;
   const jsonLegacy = opts.jsonLegacy || null;
+  const readOnly = !!opts.readonly; // قراءة فقط (عرض شركة غير نشطة) — بلا أي أثر جانبي
   let _db = null;
   let _stmt = null;
 
@@ -31,6 +32,12 @@ function createKvStore(opts) {
 
   function open() {
     if (_db) return _db;
+    if (readOnly) {
+      // القراءة فقط لا تُعيد بناء ولا تسترجع: أي عطل يُترك كما هو للمرسل
+      _db = new Database(dbFile, { readonly: true, fileMustExist: true });
+      _db.pragma('busy_timeout = 5000');
+      return _db;
+    }
     try {
       fs.mkdirSync(path.dirname(dbFile), { recursive: true });
       _db = new Database(dbFile);
@@ -96,8 +103,21 @@ function createKvStore(opts) {
   function has(key) { open(); return !!stmts().has.get(key); }
   function clear() { open(); stmts().delAll.run(); }
   function flush() {}
-  function forceFlush() { try { if (_db) _db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {} }
+  function forceFlush() { if (readOnly) return; try { if (_db) _db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {} }
   function scheduleSave() {}
+
+  // كتابة دفعة واحدة في معاملة واحدة (مزامنة ذاكرة الواجهة مع القاعدة)
+  function setMany(obj) {
+    open();
+    const put = stmts().put;
+    _db.transaction(() => { for (const k in (obj || {})) put.run(String(k), String(obj[k]), Date.now()); })();
+  }
+  // حذف مفاتيح في معاملة واحدة — يمسح القاعدة فعلياً (وليس الذاكرة فقط)
+  function removeKeys(keys) {
+    open();
+    const del = stmts().del;
+    _db.transaction(() => { (keys || []).forEach(k => { del.run(String(k)); }); })();
+  }
 
   function stats() {
     open();
@@ -207,7 +227,7 @@ function createKvStore(opts) {
 
   return {
     open, close, dbFile, backupDir,
-    getItem, setItem, removeItem, keys, has, clear,
+    getItem, setItem, setMany, removeItem, removeKeys, keys, has, clear,
     flush, forceFlush, scheduleSave, stats, getAll, replaceAll,
     getBackupDir, listBackups, createBackup, restoreBackup, autoBackup
   };

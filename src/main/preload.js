@@ -6,6 +6,55 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
+// ===== تحميل شركة الجهاز قبل أي كود من صفحة البرنامج =====
+// يعمل في الـ preload وبشكل متزامن (قبل كل سكربتات الصفحة)، فلا يقرأ البرنامج
+// بيانات نصف محمّلة. قاعدة الشركة هي الأصل، وذاكرة المتصفح نسخة عمل تُبنى منها:
+//   • أول تحميل لهذه النافذة في هذا الإقلاع: تُفرغ الذاكرة وتُملأ من قاعدة الشركة
+//     النشطة دائماً — ولا يُعتمد ما على القرص مهما كان. فما عليه قد يكون قديماً أو
+//     لشركة أخرى: ملف تخزين المتصفح قد يتوقف عن الكتابة أياماً دون أن يظهر ذلك
+//     (مثيل آخر يمسك القفل، أو خروج غير نظيف)، فيعود ما كان لشركة أخرى عند بدء
+//     شركة جديدة إن اعتُمد «غير الفارغ».
+//   • استرجاع معلّق (بعد تبديل أو استعادة نسخة): كذلك — أياً من المسح أو الكتابة
+//     وصل القرص قبل إعادة التشغيل.
+//   • داخل الجلسة نفسها (إعادة تحميل الصفحة): تبقى الذاكرة إن كان وسم المالك
+//     pq5_cid للنشطة، وإلا فليست ملك هذه الشركة فتُستبدل.
+// يُفعَّل بوسيطة --pq-company-boot التي يمررها main.js لنافذته فقط.
+(function bootCompany() {
+  try {
+    if (process.argv.indexOf('--pq-company-boot') < 0) return;
+    const t0 = Date.now();
+    const b = ipcRenderer.sendSync('storage:boot');
+    if (!b || !b.cid) return;
+    const owner = localStorage.getItem('pq5_cid');
+    const need = b.first || b.pending || owner !== b.cid;
+    let restored = false, count = 0;
+    if (need) {
+      const all = ipcRenderer.sendSync('storage:getAllSync');
+      if (all && typeof all === 'object') {
+        try { sessionStorage.clear(); } catch (_) {}
+        localStorage.clear();
+        for (const k in all) { try { localStorage.setItem(k, all[k]); count++; } catch (_) {} }
+        restored = true;
+      } else if (owner === b.cid) {
+        // تعذّرت قراءة القاعدة والذاكرة لهذه الشركة: تُترك كما هي ولا تُدفع فوق القاعدة
+        localStorage.setItem('pq5_boot_err', '1');
+      } else {
+        // تعذّرت قراءة القاعدة والذاكرة ليست لهذه الشركة: لا يظهر لشركة أخرى شيء
+        try { sessionStorage.clear(); } catch (_) {}
+        localStorage.clear();
+        localStorage.setItem('pq5_boot_err', '1');
+      }
+    }
+    localStorage.setItem('pq5_cid', b.cid);
+    if (restored) { try { sessionStorage.setItem('pq_restored', '1'); } catch (_) {} }
+    // العلم يُمسح فقط بعد تحميل ناجح — وإلا تُعاد المحاولة في الإقلاع القادم
+    if (b.pending && restored) ipcRenderer.send('storage:bootDone');
+    if (restored) { try { console.log('[boot] الشركة ' + b.cid + ' «' + b.name + '»: ' + count + ' مفتاحاً من قاعدتها في ' + (Date.now() - t0) + ' ملّي'); } catch (_) {} }
+  } catch (e) {
+    try { console.error('[boot] تعذر تحميل الشركة:', e && e.message); } catch (_) {}
+  }
+})();
+
 contextBridge.exposeInMainWorld('proquote', {
   // ---------- معلومات التطبيق ----------
   getVersion: () => ipcRenderer.invoke('app:get-version'),
@@ -22,6 +71,11 @@ contextBridge.exposeInMainWorld('proquote', {
     getItem: (key) => ipcRenderer.invoke('storage:getItem', key),
     setItem: (key, value) => ipcRenderer.invoke('storage:setItem', key, value),
     removeItem: (key) => ipcRenderer.invoke('storage:removeItem', key),
+    // دفعة المفاتيح المتغيرة في معاملة واحدة، ومسح فعلي من قاعدة الشركة
+    mirror: (obj) => ipcRenderer.invoke('storage:mirror', obj),
+    removeKeys: (keys) => ipcRenderer.invoke('storage:removeKeys', keys),
+    // إعادة تحميل الذاكرة من قاعدة الشركة عند الإقلاع القادم (بعد استعادة نسخة)
+    reloadFromDb: () => ipcRenderer.invoke('storage:reloadFromDb'),
     has: (key) => ipcRenderer.invoke('storage:has', key),
     keys: () => ipcRenderer.invoke('storage:keys'),
     clear: () => ipcRenderer.invoke('storage:clear'),
@@ -37,13 +91,16 @@ contextBridge.exposeInMainWorld('proquote', {
     setDefault: (id) => ipcRenderer.invoke('companies:set-default', id),
     current: () => ipcRenderer.invoke('companies:current'),
     remove: (id) => ipcRenderer.invoke('companies:delete', id),
-    rename: (id, name) => ipcRenderer.invoke('companies:rename', id, name)
+    rename: (id, name) => ipcRenderer.invoke('companies:rename', id, name),
+    // معلومات الشركة من قاعدتها (للبطاقة) وبذرة إعدادات شركة جديدة
+    inspect: (id) => ipcRenderer.invoke('companies:inspect', id),
+    seedSettings: (id, json) => ipcRenderer.invoke('companies:seedSettings', id, json)
   },
 
   // ---------- النسخ الاحتياطي والاستعادة ----------
   backup: {
     create: (customPath) => ipcRenderer.invoke('backup:create', customPath),
-    restore: (srcPath) => ipcRenderer.invoke('backup:restore', srcPath),
+    restore: (srcPath, opts) => ipcRenderer.invoke('backup:restore', srcPath, opts),
     list: () => ipcRenderer.invoke('backup:list'),
     auto: () => ipcRenderer.invoke('backup:auto')
   },

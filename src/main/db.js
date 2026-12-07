@@ -19,7 +19,9 @@ function load() { return S().open(); }
 function open() { return S().open(); }
 function getItem(key) { return S().getItem(key); }
 function setItem(key, value) { S().setItem(key, value); }
+function setMany(obj) { S().setMany(obj); }
 function removeItem(key) { S().removeItem(key); }
+function removeKeys(keys) { S().removeKeys(keys); }
 function keys() { return S().keys(); }
 function has(key) { return S().has(key); }
 function clear() { S().clear(); }
@@ -64,7 +66,7 @@ function getMeta() {
 
 module.exports = {
   load, open, flush, forceFlush, getDataPath, getBackupDir,
-  getItem, setItem, removeItem, keys, has, clear, stats,
+  getItem, setItem, setMany, removeItem, removeKeys, keys, has, clear, stats,
   getAll, replaceAll,
   createBackup, restoreBackup, autoBackup, listBackups,
   getMeta

@@ -70,13 +70,11 @@ if (EI_PREVIEW_MODE) {
 }
 
 // وضع فحص التخزين (--dbtest): تشخيص بلا نافذة — ترحيل + تكافؤ + نسخ احتياطي ذهاباً وإياباً
-// مع PQTEST_USERDATA=<مجلد> يُوجَّه الفحص لمجلد معزول بدل بيانات المستخدم
+// معزول افتراضياً في TEMP: الفحص يمسح القاعدة ويستعيدها، فلا يجوز أن يعمل على
+// بيانات المستخدم أبداً. (PQTEST_USERDATA=<مجلد> يوجّهه لمجلد معزول آخر)
 const DBTEST_MODE = process.argv.includes('--dbtest');
 if (DBTEST_MODE) {
-  try { require('fs').writeFileSync(require('path').join(process.env.APPDATA || '.', 'dbtest-argv.txt'), JSON.stringify(process.argv), 'utf8'); } catch (e) {}
-  if (process.env.PQTEST_USERDATA) {
-    try { app.setPath('userData', process.env.PQTEST_USERDATA); } catch (e) { console.error('[dbtest] userData override failed:', e.message); }
-  }
+  try { require('./dbtest').isolate(); } catch (e) { console.error('[dbtest] isolation failed:', e.message); }
 }
 // لغة التسطيب المختارة (يكتبها NSIS في lang.txt بجذر التثبيت)
 // ===== جسر الفاتورة الإلكترونية (شبكة + توقيع خارجي) =====
@@ -136,6 +134,14 @@ const filestore = require('./filestore');
 const dataMigrations = require('./data-migrations');
 const einvoice = require('./einvoice');
 const { PDFDocument } = require('pdf-lib');
+const bootstore = require('./bootstore');
+
+// قبل إنشاء أي نافذة: الـ preload يستدعي storage:boot بشكل متزامن عند تحميل الصفحة
+// ليملأ ذاكرة الواجهة من قاعدة الشركة النشطة قبل أي كود من صفحة البرنامج
+bootstore.registerIpc();
+
+// آخر تراجع تلقائي حدث في هذا الإقلاع (يُخبر به المستخدم مرة واحدة بعد تحميل الواجهة)
+let _rollbackNotice = null;
 
 // منع فتح أكثر من نافذة رئيسية
 let mainWindow = null;
@@ -157,6 +163,9 @@ const WINDOW_CONFIG = {
     nodeIntegration: false,      // تعطيل Node في الواجهة (أمان)
     sandbox: false,              // السماح للـ preload بالوصول لـ Node
     spellcheck: false,
+    // وسية تحميل الشركة: الـ preload يعرف بها أن هذه نافذة البرنامج الحقيقية
+    // (الفواحص المستقلة تنشئ نوافذها بلا قنوات التخزين)
+    additionalArguments: ['--pq-company-boot'],
     webSecurity: true
   }
 };
@@ -216,6 +225,17 @@ function createMainWindow() {
   // بعد كل إعادة تحميل (بتبديل الشركة مثلاً): رفع حارس التبديل
   mainWindow.webContents.on('did-finish-load', () => {
     try { companies.setSwitchingDone(); } catch (_) {}
+    // إخبار المستخدم مرة واحدة إن حدث تراجع تلقائي لآخر نسخة احتياطية في هذا الإقلاع
+    if (_rollbackNotice) {
+      const rb = _rollbackNotice; _rollbackNotice = null;
+      setTimeout(() => {
+        try {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          mainWindow.webContents.executeJavaScript(
+            `try{toast(${JSON.stringify('تعثر إقلاع البرنامج 3 مرات متتالية فاستُرجعت آخر نسخة احتياطية (' + rb.backup + '). بياناتك كما كانت قبل التراجع محفوظة في ملف بجانب قاعدة الشركة' + (rb.kept ? ' («' + require('path').basename(rb.kept) + '»)' : '') + '.')},'er')}catch(e){}`, true);
+        } catch (_) {}
+      }, 2500);
+    }
   });
 
   // قائمة الزر الأيمن: نسخ / لصق / قص / تحديد الكل (تعمل بالفأرة في كل البرنامج)
@@ -291,7 +311,9 @@ function createMainWindow() {
         if (r.response !== 0) return; // إلغاء الخروج — البقاء في البرنامج
         // الحفظ والخروج: دفع كل بيانات الواجهة إلى قاعدة البيانات ثم حفظ نهائي وإغلاق
         try {
-          await mainWindow.webContents.executeJavaScript(`(function(){var PQ=window.proquote;if(!PQ||!PQ.storage)return Promise.resolve(0);var ps=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);var v=localStorage.getItem(k);if(v!==null)ps.push(PQ.storage.setItem(k,v))}return Promise.all(ps).then(function(){return ps.length})})()`, true);
+          // الحفظ والخروج: دفع كل بيانات الواجهة إلى قاعدة الشركة ثم حفظ نهائي وإغلاق
+        // (المحرك الموحّد في الواجهة يدفع دفعة واحدة؛ والسطر البديل للتوافق مع صفحة قديمة)
+        await mainWindow.webContents.executeJavaScript(`(async function(){var PQ=window.proquote;if(window.__pqSyncNow){await window.__pqSyncNow(true);return 1}if(!PQ||!PQ.storage)return 0;var ps=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);var v=localStorage.getItem(k);if(v!==null)ps.push(PQ.storage.setItem(k,v))}await Promise.all(ps);return ps.length})()`, true).catch(() => {});
         } catch (_) {}
         try { db.forceFlush(); } catch (_) {}
         mainWindow.__forceClose = true;
@@ -447,7 +469,12 @@ app.whenReady().then(() => {
   }
 
   createMainWindow();
-  buildMenu();
+
+  // كل خطوة بدء في حماية مستقلة: عطلُ وحدةٍ واحدة لا يوقف ما بعدها.
+  // (كان استثناءٌ واحدٌ من وحدةٍ غير مستخدمة يوقف — بصمت — النسخ التلقائي اليومي
+  // وترحيلات البيانات وحارس الإقلاع منذ أسابيع دون أن يظهر أي خطأ)
+  const bootStep = (name, fn) => { try { return fn(); } catch (e) { console.error('[startup] تعثرت خطوة «' + name + '» (وتابع البرنامج البدء):', e.message); } };
+  bootStep('القائمة', () => buildMenu());
 
   // تهيئة التحديث التلقائي (خامل حتى يُحدَّد خادم التحديثات)
   // ضع رابط خادمك هنا عند التوفر، مثلاً:
@@ -455,59 +482,70 @@ app.whenReady().then(() => {
   // رابط التحديثات من إعدادات المستخدم (تبويب المزامنة) — اختياري
   // أي رابط github.com يُتجاهل: مزوّد GitHub المدمج يتولى الأمر بالصيغة الصحيحة
   let _updFeed = null;
-  try {
+  bootStep('إعدادات التحديث', () => {
     const _s = JSON.parse(db.getItem('pq5_s') || 'null');
     const _uf = _s && _s.updateFeed;
     if (_uf && /^https?:\/\//.test(_uf) && _uf.indexOf('github.com') === -1) _updFeed = { provider: 'generic', url: _uf };
-  } catch (_) {}
-  updater.init(mainWindow, _updFeed);
-  updater.registerIpc();
+  });
+  bootStep('التحديث التلقائي', () => { updater.init(mainWindow, _updFeed); updater.registerIpc(); });
   // فحص تلقائي للتحديثات: بعد 10 ثوانٍ من الإقلاع ثم كل ساعة
   // (يظهر تنبيه «تحديث جديد متاح» لكل المستخدمين عند رفع إصدار جديد على GitHub)
   setTimeout(() => { updater.checkForUpdates().catch(() => {}); }, 10000);
   setInterval(() => { updater.checkForUpdates().catch(() => {}); }, 60 * 60 * 1000); // كل ساعة — كان 6 ساعات
-  productImport.registerIpc();
-  filestore.init();
-  try { const _dm = dataMigrations.init(); console.log('[startup] data migrations:', JSON.stringify(_dm.health)); } catch (e) { console.error('[startup] data migrations error:', e.message); }
+  bootStep('استيراد المنتجات والعملاء', () => productImport.registerIpc());
+  bootStep('ملفات', () => filestore.init());
+  bootStep('ترحيلات البيانات', () => {
+    const _dm = dataMigrations.init();
+    console.log('[startup] data migrations:', JSON.stringify(_dm.health));
+    // تراجع تلقائي حدث في هذا الإقلاع؟ يُخبر به المستخدم مرة واحدة بعد تحميل الواجهة
+    if (_dm && _dm.rollback) _rollbackNotice = _dm.rollback;
+  });
 
   // التحقق من وجود بيانات قديمة للترحيل (بعد إعداد النافذة بقليل)
-  setTimeout(() => migration.checkAndOffer(mainWindow), 1500);
+  setTimeout(() => { try { migration.checkAndOffer(mainWindow); } catch (_) {} }, 1500);
 
-  // نسخة احتياطية تلقائية عند بدء التشغيل (مرة يومياً)
-  scheduleAutoBackup();
+  // نسخة احتياطية تلقائية: عند بدء التشغيل ثم كل ساعة (لكل شركة تحتاج)
+  bootStep('النسخ التلقائي', () => scheduleAutoBackup());
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
 });
 
-// نسخة احتياطية تلقائية يومياً (تتحقق من تاريخ آخر نسخة)
+// نسخة احتياطية تلقائية يومياً — لكل شركة وليس للنشطة فقط
+// تتحقق من تاريخ آخر نسخة عند البدء ثم كل ساعة
 function scheduleAutoBackup() {
   // انتظر 8 ثوانٍ بعد البدء لإعطاء الواجهة وقتاً لمزامنة localStorage → ملف البيانات
   setTimeout(() => {
-    try {
-      const today = new Date().toDateString();
-      const backups = db.listBackups();
-      const autoToday = backups.find(b => b.name.startsWith('auto-') && new Date(b.mtime).toDateString() === today);
-      if (!autoToday) {
-        db.autoBackup();
-      }
-      // جدولة إعادة الفحص كل ساعة (في حال بقي التطبيق مفتوحاً عدة أيام)
-      setInterval(() => {
-        try {
-          const now = new Date().toDateString();
-          const has = db.listBackups().some(b => b.name.startsWith('auto-') && new Date(b.mtime).toDateString() === now);
-          if (!has) db.autoBackup();
-        } catch (e) { console.error('[main] فشل النسخ التلقائي المجدول:', e.message); }
-      }, 60 * 60 * 1000); // كل ساعة
-    } catch (err) {
-      console.error('[main] فشل جدولة النسخ التلقائي:', err.message);
-    }
+    try { backupSweep(); } catch (err) { console.error('[main] فشل النسخ التلقائي عند البدء:', err.message); }
+    // جدولة إعادة الفحص كل ساعة (في حال بقي التطبيق مفتوحاً عدة أيام)
+    setInterval(() => {
+      try { backupSweep(); } catch (e) { console.error('[main] فشل النسخ التلقائي المجدول:', e.message); }
+    }, 60 * 60 * 1000); // كل ساعة
   }, 8000);
 }
 
-// حفظ قبل الإغلاق
+function backupSweep() {
+  const today = new Date().toDateString();
+  // 1) الشركة النشطة: نسخة كل يوم
+  const hasToday = db.listBackups().some(b => b.name.startsWith('auto-') && new Date(b.mtime).toDateString() === today);
+  if (!hasToday) {
+    const p = db.autoBackup();
+    console.log(p ? '[backup] نسخة تلقائية يومية للشركة النشطة: ' + path.basename(p) : '[backup] تعذر إنشاء النسخة التلقائية للشركة النشطة');
+  }
+  // 2) بقية الشركات: نسخة إن لم يكن لها واحدة أو تغيّرت قاعدتها بعد آخر نسخة —
+  //    فلا تبقى شركة بلا حماية لمجرد أنها ليست المفتوحة الآن
+  for (const c of companies.list()) {
+    if (c.id === companies.active().id) continue;
+    if (!companies.needsBackup(c.id)) continue;
+    const p = companies.backupCompany(c.id);
+    console.log(p ? '[backup] نسخة تلقائية للشركة «' + c.name + '»: ' + path.basename(p) : '[backup] تعذر نسخ الشركة «' + c.name + '»');
+  }
+}
+
+// حفظ قبل الإغلاق — والخروج الطبيعي ليس تعثر إقلاع
 app.on('before-quit', () => {
+  try { dataMigrations.clearBootFlag(); } catch (_) {}
   try { db.forceFlush(); } catch {}
 });
 
@@ -526,6 +564,8 @@ ipcMain.handle('app:get-user-data-path', () => app.getPath('userData'));
 // app.exit يتجاوز حوار الخروج — وrelaunch يعيد الفتح تلقائياً
 ipcMain.handle('app:relaunch', () => {
   try { db.forceFlush(); } catch (_) {}
+  // إعادة تشغيل مقصودة ليست تعثر إقلاع: حارس التراجع لا يحتسبها
+  try { dataMigrations.clearBootFlag(); } catch (_) {}
   app.relaunch();
   app.exit(0);
   return true;
@@ -612,7 +652,16 @@ ipcMain.handle('backup:create', async (_evt, customPath) => {
   }
 });
 
-ipcMain.handle('backup:restore', async (_evt, srcPath) => {
+// شركة النسخة الاحتياطية من ميتا الملف — null للملفات القديمة بلا ميتا
+function readBackupMeta(filePath) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const meta = parsed && parsed.meta;
+    return (meta && (meta.companyId != null || meta.company)) ? { company: meta.company || null, companyId: meta.companyId } : null;
+  } catch (_) { return null; }
+}
+
+ipcMain.handle('backup:restore', async (_evt, srcPath, opts) => {
   let filePath = srcPath;
   if (!filePath) {
     const result = await require('electron').dialog.showOpenDialog(mainWindow, {
@@ -620,12 +669,22 @@ ipcMain.handle('backup:restore', async (_evt, srcPath) => {
       filters: [{ name: 'ProQuote Backup', extensions: ['pqbak'] }, { name: 'JSON', extensions: ['json'] }],
       properties: ['openFile']
     });
-    if (result.canceled || result.filePaths.length === 0) return { canceled: true };
+    if (result.canceled || !result.filePaths.length) return { canceled: true };
     filePath = result.filePaths[0];
   }
+  // نسخة شركة أخرى لا تُستبدل بها بيانات الشركة الحالية بصمت: تُرفض حتى يكتب
+  // المستخدم اسم الشركة الحالية تأكيداً (opts.force) — فلا يظهر لشركة ما ليس لها
   try {
+    const meta = readBackupMeta(filePath);
+    const cur = companies.active();
+    const foreign = !!(meta && cur && meta.companyId != null
+      && Number(meta.companyId) !== Number(cur.id)
+      && String(meta.company || '') !== String(cur.name));
+    if (foreign && !(opts && opts.force)) {
+      return { success: false, foreign: true, backupCompany: meta.company || ('#' + meta.companyId), currentCompany: cur.name };
+    }
     const res = db.restoreBackup(filePath);
-    return { success: true, ...res };
+    return { success: true, ...res, foreign };
   } catch (err) {
     return { success: false, error: err.message };
   }

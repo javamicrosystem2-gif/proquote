@@ -153,7 +153,7 @@ return {pre:pre,savedCode:saved?saved.code:null,ok:!!pre&&!!saved&&!!(saved&&sav
   t = await js(`(function(){try{go('company');return new Promise(function(res){setTimeout(function(){res(document.getElementById('compTitleName').textContent.length>0)},400)})}catch(e){return 'ERR:'+e.message}})()`);
   R('عنوان قسم الشركة يعرض اسم الشركة الافتراضية', t === true, typeof t === 'string' ? t : '');
 
-  // 24) التبديل: حفظ كامل ← مسح ← تبديل ← أمر إعادة التشغيل (بمحاكاة الريستارت)
+  // 24) التبديل: تأكيد داخل البرنامج ← حفظ كامل ← تبديل فعلي ← أمر إعادة التشغيل (بمحاكاة الريستارت)
   t = await js(`(async function(){try{
 const PQ=window.proquote;
 // تنظيف أي بقايا من تشغيلة سابقة (حتى لو كانت قد صارت الافتراضية)
@@ -162,18 +162,24 @@ if(_old){if(_old.isDefault){var _first=_pre.find(function(c){return c.id!==_old.
 var cr=await PQ.companies.create('__شركة_ريستارت__');
 if(!cr||!cr.ok)return 'create failed: '+(cr&&cr.error);
 var relaunchCalled=false;window.__PQ_RELAUNCH_HOOK=function(){relaunchCalled=true};
-window.confirm=function(){return true};
 localStorage.setItem('__sw_test__','1');
-await setDefComp(cr.id);
-await new Promise(function(res){setTimeout(res,900)});
+var p=setDefComp(cr.id);
+await new Promise(function(res){setTimeout(res,350)});
+var dlg=document.getElementById('mCoSwitch').classList.contains('show'),toName=document.getElementById('coSwTo').textContent;
+document.getElementById('coSwOk').click();
+var r=await p;
 window.__PQ_RELAUNCH_HOOK=null;
 var switched=await PQ.companies.current();
 var restored=(switched&&switched.name==='__شركة_ريستارت__');
-var cleared=localStorage.length===0;
+// لم تُمسح ذاكرة الواجهة يدوياً (العلم في الخلفية يتولى التحميل عند الإقلاع) وكل شيء دُفع لقاعدة الشركة السابقة
+var kept=localStorage.getItem('__sw_test__')==='1';
 await PQ.companies.setDefault(1);
+var pushed=(await PQ.storage.getItem('__sw_test__'))==='1';
 await PQ.companies.remove(cr.id);
-return {restored:restored,cleared:cleared,relaunch:relaunchCalled,ok:restored&&relaunchCalled}}catch(e){return 'ERR:'+e.message}})()`);
-  R('التبديل: مسح الذاكرة ← تبديل فعلي ← أمر إعادة التشغيل', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+// اختبارات ما بعد هذا كانت تجري على ذاكرة فارغة — تُترك الحالة كما كانت
+try{localStorage.clear();sessionStorage.clear()}catch(e){}
+return {restored:restored,dlg:dlg,toName:toName,relaunch:relaunchCalled,kept:kept,pushed:pushed,ok:restored&&relaunchCalled&&dlg&&toName==='__شركة_ريستارت__'&&kept&&pushed&&!!r&&r.ok===true}}catch(e){return 'ERR:'+e.message}})()`);
+  R('التبديل: تأكيد داخل البرنامج ← حفظ كامل ← تبديل فعلي ← أمر إعادة التشغيل (بلا مسح يدوي للذاكرة)', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
 
   // ===== البند 4: المظهر والألوان =====
   // 25) ثيم فاتح يغيّر ألوان البرنامج فعلياً ويحفظ

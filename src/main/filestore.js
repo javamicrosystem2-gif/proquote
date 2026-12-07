@@ -117,6 +117,10 @@ function registerIpc() {
   ipcMain.handle('files:openDir', async () => { ensureDirs(); const { shell } = require('electron'); shell.openPath(FILES_DIR()); return true; });
 }
 
-function init() { ensureDirs(); registerIpc(); registerProtocol(); }
+// ملاحظة مهمة: لا يُستدعى registerProtocol() هنا. تسجيل البروتوكول بعد جاهزية
+// التطبيق يرمي خطأً في Electron، وكان الاستثناء يوقف — بصمت — كل خطوات البدء
+// التي بعده (النسخ التلقائي اليومي وترحيلات البيانات). والواجهة لا تستخدم
+// pqfile:// إطلاقاً (الصور والمستندات تُخزَّن داخل قاعدة الشركة نفسها).
+function init() { ensureDirs(); registerIpc(); }
 
 module.exports = { init, ensureDirs, saveFile, getMeta, readBuffer, deleteFile, saveTo, migrateDataURL, stats, FILES_DIR, INDEX_KEY };
