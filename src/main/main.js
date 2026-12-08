@@ -76,6 +76,31 @@ const DBTEST_MODE = process.argv.includes('--dbtest');
 if (DBTEST_MODE) {
   try { require('./dbtest').isolate(); } catch (e) { console.error('[dbtest] isolation failed:', e.message); }
 }
+
+// للاختبار فقط: PQTEST_USERDATA=<مجلد> يوجّه البرنامج كله إلى مجلد بيانات معزول
+// (لتجربة النسخة المبنية على بيانات وهمية دون أن تُلمس بيانات المستخدم)
+if (process.env.PQTEST_USERDATA && !DBTEST_MODE) {
+  try { fs.mkdirSync(process.env.PQTEST_USERDATA, { recursive: true }); app.setPath('userData', process.env.PQTEST_USERDATA); }
+  catch (e) { console.error('[startup] تعذر عزل مجلد البيانات:', e.message); }
+}
+
+// ===== نسخة واحدة لكل مجلد بيانات =====
+// برنامجان على مجلد البيانات نفسه يفسد أحدهما الآخر دون أن يظهر ذلك: كل واحد يعمل
+// بشركة ويكتب في قاعدتها، ويمسك الأول ملف التخزين فيبقى الثاني بلا حفظ — فعادت
+// بيانات شركة قديمة عند بدء أخرى. من يُشغَّل ثانياً لا يفتح نافذة جديدة: تُظهر
+// النسخة العاملة نافذتها فقط. القفل يُطلب بعد تثبيت مجلد البيانات (أنماط الفحص
+// المعزولة لكل منها مجلدها، فلا تتعارض مع بعضها ولا مع برنامج المستخدم).
+let _singleLock = app.requestSingleInstanceLock();
+app.on('second-instance', () => {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      // كانت مخفية ولم تُظهر بعد؟ تُظهر الآن بدل أن يبقى البرنامج غائباً عن الشاشة
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  } catch (_) {}
+});
 // لغة التسطيب المختارة (يكتبها NSIS في lang.txt بجذر التثبيت)
 // ===== جسر الفاتورة الإلكترونية (شبكة + توقيع خارجي) =====
 const https = require('https');
@@ -215,12 +240,18 @@ function createMainWindow() {
   mainWindow.loadFile(indexPath);
 
   // إظهار النافذة عند اكتمال التحميل لتجنب الوميض
-  mainWindow.once('ready-to-show', () => {
+  const showMainWindow = () => {
+    clearTimeout(showTimer);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     mainWindow.show();
     if (process.env.NODE_ENV === 'development') {
       mainWindow.webContents.openDevTools({ mode: 'detach' });
     }
-  });
+  };
+  mainWindow.once('ready-to-show', showMainWindow);
+  // شبكة أمان: إن تعثر أول رسم بقيت النافذة مخفية إلى ما لا نهاية — وُجدت نسخة
+  // هكذا عالقة بلا نافذة ساعات كاملة. بعد مهلة قصيرة تُعرض على ما تحمله.
+  const showTimer = setTimeout(showMainWindow, 4000);
 
   // بعد كل إعادة تحميل (بتبديل الشركة مثلاً): رفع حارس التبديل
   mainWindow.webContents.on('did-finish-load', () => {
@@ -396,7 +427,19 @@ function buildMenu() {
 }
 
 // ---------- دورة حياة التطبيق ----------
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // ليست هذه النسخة الأولى لمجلد بياناتها؟ لا تبدأ: نافذة النسخة العاملة قد أُظهرت للتو.
+  // مهلة قصيرة قبل الانقطاع: صاحب القفل قد يكون نسخة سابقة لم تنتهِ من الخروج
+  // بعد (إعادة تشغيل سريعة) — فإن انقطع أخذت مكانها.
+  if (!_singleLock) {
+    for (const wait of [400, 1200]) {
+      await new Promise((r) => setTimeout(r, wait));
+      _singleLock = app.requestSingleInstanceLock();
+      if (_singleLock) break;
+    }
+    if (!_singleLock) { app.quit(); return; }
+  }
+
   // وضع الالتقاط: نافذة مستقلة + جولتان (عربي/إنجليزي) ثم خروج — بلا أي أثر جانبي
   if (SHOOT_MODE) {
     require('./shoot').run();
@@ -566,6 +609,8 @@ ipcMain.handle('app:relaunch', () => {
   try { db.forceFlush(); } catch (_) {}
   // إعادة تشغيل مقصودة ليست تعثر إقلاع: حارس التراجع لا يحتسبها
   try { dataMigrations.clearBootFlag(); } catch (_) {}
+  // تحرير القفل أولاً: النسخة الجديدة تبدأ قبل أن ينتهي خروج هذه، فلا تجده ممسوكاً
+  try { app.releaseSingleInstanceLock(); } catch (_) {}
   app.relaunch();
   app.exit(0);
   return true;

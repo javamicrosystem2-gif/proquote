@@ -253,6 +253,9 @@ async function phase3(st) {
   R('ملفات الفاتورة الإلكترونية للشركة أ سليمة في قاعدتها رغم التبديل ذهاباً وإياباً (ولا تمر عبر الذاكرة)', ei.found === true && ei.inMem === null, JSON.stringify(ei));
   const ib = parse(await js(`window.proquote.companies.inspect(${st.idB}).then(function(x){return JSON.stringify(x)})`));
   R('بيانات الشركة باء محفوظة في قاعدتها هي', ib.ok && ib.docName === N_B_DOC && ib.clients === 1, JSON.stringify(ib));
+  // بطاقة الشركة النشطة تُنبّه إن بقي الاسم بالمستندات هو الاسم الافتراضي القديم (ثم يُعاد الاسم)
+  const dh = parse(await js(`(async function(){try{var s=ls(),keep=s.companyName;s.companyName='ProQuote';sv(K.s,s);go('company');await rCompL();await new Promise(function(r){setTimeout(r,300)});var hint='';var cs=document.querySelectorAll('#compList .sc');for(var i=0;i<cs.length;i++){var t=cs[i].innerText||'';if(t.indexOf('ما زال الاسم الافتراضي')>=0)hint=t}s=ls();s.companyName=keep;sv(K.s,s);go('company');return JSON.stringify({has:hint.indexOf('ما زال الاسم الافتراضي')>=0,name:hint.indexOf('ProQuote')>=0,keep:keep})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('بطاقة الشركة تُنبّه إن بقي الاسم بالمستندات هو الاسم الافتراضي القديم', dh.has === true && dh.name === true && dh.keep === N_A_DOC, JSON.stringify(dh));
   // بدء سريع 1: إعادة تشغيل مقصودة قبل 10 ثوانٍ من البدء (كما يفعل تبديل الشركة)
   st.phase = 4; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
   W('إعادة تشغيل سريعة 1 (t=' + Math.round((Date.now() - t0) / 1000) + ' ث)');

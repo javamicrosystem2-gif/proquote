@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ProQuote — مُنشئ عروض الأسعار</title>
-<script src="assets/tailwind.js"></script>
+<!-- قواعد التأسيس (preflight) ثابتة بدل سكربت Tailwind الذي كان يولّدها داخل الصفحة عند كل تشغيل -->
+<link rel="stylesheet" href="assets/base.css">
 <link rel="stylesheet" href="assets/fontawesome/css/all.min.css">
 <link href="assets/fonts/google-fonts.css" rel="stylesheet">
 <script src="assets/html2pdf.bundle.min.js"></script>
@@ -2034,7 +2035,14 @@ let bk='<span class="stb" style="background:var(--red2);color:var(--red)"><span 
 if(inf.ok&&inf.lastBackup){const old=(Date.now()-inf.lastBackup)>48*3600*1000;bk='<span class="stb" style="background:'+(old?'var(--yel2)':'rgba(37,211,102,.12)')+';color:'+(old?'var(--yel)':'#25d366')+'"><span class="st-dot"></span>آخر نسخة '+coWhen(inf.lastBackup)+'</span>'}
 const meta=inf.ok?'<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:9px">'+coCell(inf.clients,'عملاء')+coCell(inf.products,'أصناف')+coCell(inf.quotes,'عروض')+coCell(inf.users,'مستخدمون')+'</div>':'<div style="font-size:10.5px;color:var(--red);margin-bottom:9px"><i class="fas fa-triangle-exclamation"></i> تعذّرت قراءة قاعدة هذه الشركة</div>';
 const extra=inf.ok?'<div style="font-size:10px;color:var(--t3);display:flex;gap:10px;flex-wrap:wrap;margin-bottom:7px"><span><i class="fas fa-database" style="margin-left:3px"></i>قاعدة مستقلة '+coSize(inf.fileBytes)+'</span>'+(inf.taxNumber?'<span>رقم ضريبي: '+coEsc(inf.taxNumber)+'</span>':'')+'<span>'+coEsc(d)+'</span></div>':'';
-const docNm=inf.ok?(inf.docName?(inf.docName!==c.name?'<div style="font-size:10.5px;color:var(--t2);margin-bottom:7px">الاسم بالمستندات: '+coEsc(inf.docName)+'</div>':''):'<div style="font-size:10.5px;color:var(--yel);margin-bottom:7px"><i class="fas fa-circle-info" style="margin-left:3px"></i>اسم الشركة بالمستندات غير محدد — من الإعدادات</div>'):'';
+// سطر الاسم كما يُطبع بالمستندات: مطابق لاسم الشركة فلا يُعرض، وإن بقي الاسم
+// الافتراضي القديم («ProQuote») نُبّه — فالمستندات تُطبع باسم ليس اسم الشركة
+const coDocLine=function(doc,cname){
+if(!doc)return '<div style="font-size:10.5px;color:var(--yel);margin-bottom:7px"><i class="fas fa-circle-info" style="margin-left:3px"></i>اسم الشركة بالمستندات غير محدد — من الإعدادات</div>';
+if(/^proquote$/i.test(String(doc).trim()))return '<div style="font-size:10.5px;color:var(--yel);margin-bottom:7px"><i class="fas fa-circle-info" style="margin-left:3px"></i>الاسم بالمستندات ما زال الاسم الافتراضي «'+coEsc(doc)+'» — عدّله من الإعدادات</div>';
+return doc!==cname?'<div style="font-size:10.5px;color:var(--t2);margin-bottom:7px">الاسم بالمستندات: '+coEsc(doc)+'</div>':'';
+};
+const docNm=inf.ok?coDocLine(inf.docName,c.name):'';
 return `<div class="sc" style="${c.isDefault?'border-color:var(--acc)':''}">
 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div style="width:38px;height:38px;border-radius:9px;background:${c.isDefault?'var(--acc)':'var(--bg0)'};border:1px solid ${c.isDefault?'var(--acc)':'var(--brd)'};color:${c.isDefault?'#fff':'var(--t2)'};display:flex;align-items:center;justify-content:center"><i class="fas fa-building"></i></div>
 <div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:800" title="${coEsc(c.name)}">${coEsc(c.name)}</div><div style="font-size:10px;color:var(--t3)">${c.isDefault?'★ الشركة الافتراضية':'📅 '+d}</div></div></div>

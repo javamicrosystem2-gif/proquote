@@ -15,7 +15,6 @@
     "pack": "electron-builder --dir",
     "dist:win": "electron-builder --win nsis",
     "dist:win-portable": "electron-builder --win portable",
-    "tailwind": "npx tailwindcss -i ./tailwind.input.css -o ./src/renderer/assets/tailwind.css --minify",
     "postinstall": "electron-builder install-app-deps"
   },
   "devDependencies": {
