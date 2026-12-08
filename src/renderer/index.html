@@ -1037,6 +1037,7 @@ body[data-share-size="lg"] .btn-w.btn-sm i,body[data-share-size="lg"] .md-h .btn
 <div id="loginPullMsg" style="font-size:10px;color:var(--t3);text-align:center;margin-top:6px"></div>
 <div style="margin-top:8px"><a href="javascript:void(0)" onclick="loginPairToggle()" style="font-size:10.5px;color:var(--acc);text-decoration:none"><i class="fas fa-link"></i> إقران سريع مع جهاز المسئول</a></div>
 <div style="margin-top:6px"><a href="javascript:void(0)" onclick="om('mPinRec')" style="font-size:10.5px;color:var(--t3);text-decoration:underline">نسيت الرمز السري؟</a></div>
+<div id="loginCoRow" style="display:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--brd)"><div style="font-size:10px;color:var(--t3);margin-bottom:6px">هذه شاشة دخول الشركة: <b id="loginCoCur" style="color:var(--t2)"></b></div><button class="btn btn-s" style="width:100%" onclick="loginCoPick()"><i class="fas fa-right-left"></i> الخروج واختيار شركة أخرى</button></div>
 <div id="loginPairRow" style="display:none;margin-top:8px"><textarea id="loginPairIn" class="fi" style="width:100%;height:52px;font-size:10px;direction:ltr;text-align:left;resize:none;box-sizing:border-box" placeholder="الصق رمز الإقران هنا (يبدأ بـ PQP1:)"></textarea><button class="btn btn-s" style="width:100%;margin-top:4px" onclick="loginPairApply()"><i class="fas fa-bolt"></i> تفعيل الإقران وجلب المستخدمين</button></div>
 </div></div>
 
@@ -1539,6 +1540,12 @@ body[data-share-size="lg"] .btn-w.btn-sm i,body[data-share-size="lg"] .md-h .btn
 <div style="font-size:11px;color:var(--yel);margin-top:8px"><i class="fas fa-triangle-exclamation" style="margin-left:4px"></i>أي عمل غير محفوظ سيُغلق مع إعادة التشغيل — احفظه أولاً.</div>
 </div><div class="md-f" style="justify-content:center"><button class="btn btn-p" id="coSwOk"><i class="fas fa-check"></i>حفظ والتبديل</button><button class="btn btn-s" onclick="cm('mCoSwitch')">إلغاء</button></div></div></div>
 
+<!-- من شاشة الدخول: الخروج إلى شركة أخرى — لمن لا يذكر بيانات هذه الشركة فلا يبقى عالقاً عليها -->
+<div class="mo" id="mCoPick"><div class="md md-s"><div class="md-h"><h3><i class="fas fa-building" style="color:var(--acc);margin-left:5px"></i>الخروج واختيار شركة أخرى</h3><button class="md-x" onclick="cm('mCoPick')"><i class="fas fa-times"></i></button></div><div class="md-b" style="padding:20px 22px">
+<div style="font-size:11.5px;color:var(--t2);line-height:1.9;margin-bottom:12px">أنت على شاشة دخول شركة «<b id="coPkCur" style="color:var(--acc)">—</b>». اختر الشركة التي تريد العمل بها وسيُعاد تشغيل البرنامج للعمل بها.</div>
+<div id="coPkList" style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto"></div>
+</div></div></div>
+
 <!-- غطاء التبديل: يمنع أي إدخال من لحظة الحفظ حتى إعادة التشغيل — لا كتابة شاردة في الذاكرة -->
 <div id="swOverlay" style="display:none;position:fixed;inset:0;z-index:10080;background:rgba(6,11,20,.94);align-items:center;justify-content:center;flex-direction:column;gap:14px"><i class="fas fa-spinner fa-spin" style="font-size:34px;color:var(--acc)"></i><div id="swOvTxt" style="font-size:15px;font-weight:700">…</div><div style="font-size:11px;color:var(--t3)">لا تغلق البرنامج حتى يُعاد تشغيله تلقائياً</div></div>
 
@@ -1718,7 +1725,7 @@ if(!val){if(msg)msg.textContent='لا توجد مستخدمون في السحا�
 try{const usrs=JSON.parse(val);if(!Array.isArray(usrs)||!usrs.length){if(msg)msg.textContent='قائمة فارغة';return}
 localStorage.setItem('pq5_usr',val);usrBoot();if(msg)msg.textContent='تم جلب '+usrs.length+' مستخدم — سجّل دخولك الآن'}catch(e){if(msg)msg.textContent='خطأ في البيانات'}}
 
-function usrBoot(){var us=ld(K.usr);if(!us.length){try{_cldPullUsers().then(function(v){if(v){try{var u=JSON.parse(v);if(Array.isArray(u)&&u.length){localStorage.setItem('pq5_usr',v);usrBoot();return}}catch(e){}}})}catch(e){}}const b=document.getElementById('usrCnt');if(b)b.textContent=us.length;if(!us.length){document.getElementById('loginScreen').style.display='none';applySidebarVisibility();return}document.getElementById('loginScreen').style.display='flex';setTimeout(function(){const el=document.getElementById('loginU');if(el)el.focus()},150)}
+function usrBoot(){var us=ld(K.usr);if(!us.length){try{_cldPullUsers().then(function(v){if(v){try{var u=JSON.parse(v);if(Array.isArray(u)&&u.length){localStorage.setItem('pq5_usr',v);usrBoot();return}}catch(e){}}})}catch(e){}}const b=document.getElementById('usrCnt');if(b)b.textContent=us.length;if(!us.length){document.getElementById('loginScreen').style.display='none';applySidebarVisibility();return}document.getElementById('loginScreen').style.display='flex';loginCoSync();setTimeout(function(){const el=document.getElementById('loginU');if(el)el.focus()},150)}
 async function loginTry(){const u=(document.getElementById('loginU').value||'').trim().toLowerCase();const p=document.getElementById('loginP').value||'';const err=document.getElementById('loginErr');err.textContent='';if(!u||!p){err.textContent='أدخل اسم المستخدم والرمز';return}const us=ld(K.usr);const usr=us.find(function(x){return (x.username||'').toLowerCase()===u});if(!usr){err.textContent='اسم المستخدم غير موجود';return}if(usr.active===false){err.textContent='هذا الحساب موقوف — راجع المسؤول';return}const h=await _usrHash(usr.salt+p);if(h!==usr.pinHash){err.textContent='الرمز السري غير صحيح';return}_usrCur=usr;sessionStorage.setItem('pq5_uid',usr.id);document.getElementById('loginScreen').style.display='none';document.getElementById('loginP').value='';document.getElementById('loginU').value='';usrApplySession();toast('مرحباً '+usr.name,'ok')}
 function usrApplySession(){if(!_usrCur)return;document.getElementById('usrBar').style.display='';document.getElementById('usrBarName').textContent=_usrCur.name;document.getElementById('usrBarRole').textContent=(USR_ROLES[_usrCur.role]||{}).l||'';applySidebarVisibility();_usrApplyViewOnly(_usrCurSec)}
 // ===== رؤية الشريط الجانبي: كل الأقسام تظل ظاهرة دائماً — صلاحية الموظف تخفي، والباقة تقفل (لا تخفي) =====
@@ -1745,6 +1752,8 @@ if(_licSections.has(p))return true;
 toast('\u0647\u0630\u0627 \u0627\u0644\u0642\u0633\u0645 \u063a\u064a\u0631 \u0645\u0634\u0645\u0648\u0644 \u0641\u064a \u0628\u0627\u0642\u062a\u0643 \u0627\u0644\u062d\u0627\u0644\u064a\u0629'+(_licPkgName?('\u00ab'+_licPkgName+'\u00bb'):'')+' \u2014 \u0631\u0642\u0651 \u0628\u0627\u0642\u062a\u0643 \u0644\u0641\u062a\u062d\u0647','er');
 setTimeout(function(){try{openLicenseModal()}catch(e){}},350);
 return false};
+// زر الخروج إلى شركة أخرى على شاشة الدخول يظهر بحسب باقة الترخيص (كبقية قسم الشركة)
+loginCoSync();
 applySidebarVisibility()}
 function usrLogout(){_usrCur=null;sessionStorage.removeItem('pq5_uid');document.getElementById('usrBar').style.display='none';document.querySelectorAll('.sb-it').forEach(function(it){it.style.display=''});document.body.classList.remove('view-only');usrBoot();toast('تم تسجيل الخروج','in')}
 function _rkMake(){const cs='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let g='';for(let i=0;i<16;i++)g+=cs.charAt(Math.floor(Math.random()*cs.length));return 'PQ-'+g.substr(0,4)+'-'+g.substr(4,4)+'-'+g.substr(8,4)+'-'+g.substr(12,4)}
@@ -2010,6 +2019,37 @@ try{document.title=name?('ProQuote — '+name):'ProQuote — نظام عروض �
 function coEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function coSize(b){b=Number(b)||0;return b>=1048576?((Math.round(b/104857.6)/10)+' MB'):Math.max(1,Math.round(b/1024))+' KB'}
 function coWhen(t){if(!t)return'';try{return new Date(t).toLocaleDateString('ar-EG')}catch(e){return''}}
+// ===== خروج من شاشة الدخول إلى شركة أخرى =====
+// من نسي بيانات شركة كان يعمل عليها لا يبقى عالقاً على شاشة دخولها: يخرج إلى أي
+// شركة أخرى له. تُعرض الأسماء فقط — لا بيانات — فالشاشة أمام من لم يسجّل دخوله.
+// كبقية قسم الشركة: مقفول بباقة لا تفتح القسم (وإن جهلت الباقة فهي مفتوحة كبوابة الأقسام)
+async function loginCoRefresh(){
+ const row=document.getElementById('loginCoRow');if(!row)return;
+ const PQ=window.proquote;
+ if(_usrCur||!PQ||!PQ.companies||!PQ.companies.list||(_licSections&&!_licSections.has('company'))){row.style.display='none';return}
+ let cur=null,list=[];
+ try{cur=await PQ.companies.current();list=await PQ.companies.list()}catch(e){row.style.display='none';return}
+ // سُجّل الدخول أو أُخفيت الشاشة أثناء الانتظار؟ لا شيء يظهر
+ const scr=document.getElementById('loginScreen');
+ if(_usrCur||!scr||scr.style.display==='none'){row.style.display='none';return}
+ const others=(list||[]).filter(function(c){return !cur||c.id!==cur.id});
+ row.style.display=others.length?'':'none';
+ const n=document.getElementById('loginCoCur');if(n)n.textContent=cur?cur.name:'';
+}
+function loginCoSync(){try{const p=loginCoRefresh();if(p&&p.catch)p.catch(function(){})}catch(e){}}
+async function loginCoPick(){
+ const PQ=window.proquote;if(!PQ||!PQ.companies)return;
+ let cur=null,list=[];
+ try{cur=await PQ.companies.current();list=await PQ.companies.list()}catch(e){toast('تعذر قراءة قائمة الشركات','er');return}
+ const ce=document.getElementById('coPkCur');if(ce)ce.textContent=cur?cur.name:'—';
+ const el=document.getElementById('coPkList');if(!el)return;
+ el.innerHTML=(list||[]).map(function(c){
+  const isCur=!!(cur&&c.id===cur.id);
+  return '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid '+(isCur?'var(--acc)':'var(--brd)')+';border-radius:10px;background:var(--bg0)"><div style="flex:1;min-width:0;font-size:13.5px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+coEsc(c.name)+'</div>'+(isCur?'<span class="stb st-green"><span class="st-dot"></span>مفتوحة الآن</span>':'<button class="btn btn-p btn-xs" onclick="loginCoGo('+Number(c.id)+')"><i class="fas fa-right-left"></i>العمل بهذه الشركة</button>')+'</div>';
+ }).join('');
+ om('mCoPick');
+}
+function loginCoGo(id){cm('mCoPick');return setDefComp(id)}
 function coCell(n,l){return '<div style="background:var(--bg0);border:1px solid var(--brd);border-radius:7px;padding:5px 4px;text-align:center"><div style="font-size:13px;font-weight:800;color:var(--t1)">'+(n==null?'—':n)+'</div><div style="font-size:9.5px;color:var(--t3)">'+l+'</div></div>'}
 
 async function rCompL(){

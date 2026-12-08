@@ -6,7 +6,7 @@
 // الفاحص هو نقطة الدخول: يعزل مجلد البيانات في TEMP ثم يحمّل main.js
 // الحقيقي، فيمر تبديل الشركة بالمسار الفعلي كاملاً: الواجهة ← IPC ←
 // setDefault ← app.relaunch ← إعادة الإقلاع والاسترجاع في الـ preload.
-// سبع إطلاقات، كل مرحلة تُسجّل حالتها في مجلد البيانات المعزول لتُستأنف
+// تسع إطلاقات، كل مرحلة تُسجّل حالتها في مجلد البيانات المعزول لتُستأنف
 // بعد إعادة التشغيل. النتيجة: TEMP/pq-verify-company.txt
 // ============================================================
 'use strict';
@@ -113,12 +113,9 @@ out.title=document.title;out.loginShown=(document.getElementById('loginScreen')|
 return JSON.stringify(out)}catch(e){return JSON.stringify({throw:e.message})}})()`;
 const names = (arr) => (Array.isArray(arr) ? arr.map(x => x && x.name) : arr);
 
-// التبديل عبر مسار الواجهة الحقيقي: حوار ← تأكيد ← غطاء ← إعادة تشغيل
-async function switchTo(id, tag) {
-  const d = parse(await js(`(async function(){try{var p=setDefComp(${id});await new Promise(function(r){setTimeout(r,400)});return JSON.stringify({shown:document.getElementById('mCoSwitch').classList.contains('show'),from:document.getElementById('coSwFrom').textContent,to:document.getElementById('coSwTo').textContent})}catch(e){return JSON.stringify({throw:e.message})}})()`));
-  await shot(tag + '-dialog');
-  R('حوار التبديل: تأكيد داخل البرنامج باسمي الشركة الحالية والهدف (' + tag + ')', d.shown === true && !!d.from && !!d.to && d.from !== d.to, JSON.stringify(d));
-  // بعد التأكيد: العملية ستُغلق خلال أقل من ثانية — لا يُنتظر تنفيذ الكود بل يُلتقط في أثنائه
+// بعد التأكيد: العملية ستُغلق خلال أقل من ثانية — لا يُنتظر تنفيذ الكود بل يُلتقط في أثنائه
+// (مشترك بين التبديل من قسم الشركة والخروج من شاشة الدخول)
+async function confirmSwitch(tag, to, detail) {
   const ov = await Promise.race([
     wc.executeJavaScript(`(async function(){document.getElementById('coSwOk').click();await new Promise(function(r){setTimeout(r,330)});return document.getElementById('swOverlay').style.display+'|'+document.getElementById('swOvTxt').textContent})()`, true).catch(() => 'gone'),
     sleep(2500).then(() => 'timeout')
@@ -126,8 +123,15 @@ async function switchTo(id, tag) {
   await shot(tag + '-overlay');
   R('غطاء التبديل يمنع أي إدخال من لحظة الحفظ حتى إعادة التشغيل (' + tag + ')', String(ov).indexOf('flex|') === 0, String(ov));
   await sleep(8000);
-  R('التبديل إلى «' + (d.to || '?') + '» يُعيد تشغيل البرنامج فعلاً', false, 'لم تُغلق العملية خلال 10 ثوانٍ — ' + JSON.stringify(d));
+  R('التبديل إلى «' + (to || '?') + '» يُعيد تشغيل البرنامج فعلاً', false, 'لم تُغلق العملية خلال 10 ثوانٍ — ' + JSON.stringify(detail));
   summary('COMPANY'); app.exit(1);
+}
+// التبديل عبر مسار الواجهة الحقيقي: حوار ← تأكيد ← غطاء ← إعادة تشغيل
+async function switchTo(id, tag) {
+  const d = parse(await js(`(async function(){try{var p=setDefComp(${id});await new Promise(function(r){setTimeout(r,400)});return JSON.stringify({shown:document.getElementById('mCoSwitch').classList.contains('show'),from:document.getElementById('coSwFrom').textContent,to:document.getElementById('coSwTo').textContent})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  await shot(tag + '-dialog');
+  R('حوار التبديل: تأكيد داخل البرنامج باسمي الشركة الحالية والهدف (' + tag + ')', d.shown === true && !!d.from && !!d.to && d.from !== d.to, JSON.stringify(d));
+  await confirmSwitch(tag, d.to, d);
 }
 
 // ============================================================
@@ -137,10 +141,19 @@ async function phase1(st) {
   W('--- مرحلة 1: الشركة «' + N_A + '» — البذر وإنشاء «' + N_B + '» والتبديل ---');
   const rn = await seedA();
   R('الشركة أ: إعادة تسميتها ومفتاح تملكه العملية الرئيسية (فاتورة إلكترونية) في قاعدتها', rn === true, String(rn));
+  // زر «الخروج واختيار شركة أخرى» على شاشة الدخول: لا يظهر ما دامت الشركة الواحدة فقط
+  const one = parse(await js(`(async function(){try{window.__licKeep=_licSections;_licSections=new Set(Array.from(_licSections||[]).concat(['company']));usrBoot();await loginCoRefresh();return JSON.stringify({login:document.getElementById('loginScreen').style.display,row:document.getElementById('loginCoRow').style.display})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('شاشة الدخول: زر الخروج إلى شركة أخرى لا يظهر ما دامت الشركة الواحدة فقط', one.login === 'flex' && one.row === 'none', JSON.stringify(one));
+  await hideLogin();
   // إنشاء باء من مسار الواجهة نفسه (مودال شركة جديدة ← cfComp)
   const idB = await js(`(async function(){try{openCompM();document.getElementById('compName').value=${q(N_B)};await cfComp();var l=await window.proquote.companies.list();var b=l.find(function(x){return x.name===${q(N_B)}});return b?b.id:0}catch(e){return 'THROW:'+e.message}})()`);
   st.idA = 1; st.idB = idB; st.phase = 2; writeState(st);
   R('شركة جديدة تُنشأ من الواجهة', typeof idB === 'number' && idB > 0, 'id=' + idB);
+  // وصارت شركة أخرى: يظهر على شاشة الدخول مع اسم الشركة الحالية
+  const two = parse(await js(`(async function(){try{usrBoot();await loginCoRefresh();return JSON.stringify({login:document.getElementById('loginScreen').style.display,row:document.getElementById('loginCoRow').style.display,cur:(document.getElementById('loginCoCur')||{}).textContent||''})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('شاشة الدخول: يظهر الزر مع اسم الشركة بمجرد وجود شركة أخرى', two.login === 'flex' && two.row === '' && two.cur === N_A, JSON.stringify(two));
+  await shot('1-login-row');
+  await hideLogin();
   const ib = parse(await js(`window.proquote.companies.inspect(${idB}).then(function(x){return JSON.stringify(x)})`));
   R('شركة جديدة تبدأ بإعداداتها الافتراضية واسمها مملوءاً — بلا أي بيانات من الشركة أ', ib.ok && ib.docName === N_B && ib.clients === 0 && ib.products === 0 && ib.quotes === 0 && ib.users === 0, JSON.stringify(ib));
   await js(`(async function(){try{await window.__pqSyncNow(true);go('company');return 1}catch(e){return 'THROW:'+e.message}})()`);
@@ -231,7 +244,7 @@ var nm=ld(K.p).map(function(x){return x.name});sv(K.p,[]);return JSON.stringify(
 }
 
 // ============================================================
-// المرحلات 3–5 — الشركة أ: استعادة حرفية + بدءات سريعة + تراجع آمن
+// المرحلات 3–7 — الشركة أ: خروج من شاشة الدخول + استعادة حرفية + بدءات سريعة + تراجع آمن
 // ============================================================
 async function assertAIntact(st, label) {
   const m = parse(await js(MEM(B_MARK)));
@@ -243,8 +256,59 @@ async function assertAIntact(st, label) {
   return m;
 }
 
+// ============================================================
+// المرحلة 3 — من نسي بيانات شركته: الخروج من شاشة الدخول إلى شركة أخرى
+// ============================================================
 async function phase3(st) {
-  W('--- مرحلة 3: العودة إلى «' + N_A + '» بعد إعادة تشغيل حقيقية ---');
+  W('--- مرحلة 3: «' + N_A + '» — الخروج من شاشة الدخول إلى شركة أخرى ---');
+  const s0 = parse(await js(`(function(){try{return JSON.stringify({login:document.getElementById('loginScreen').style.display,usr:!!_usrCur})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('شاشة دخول الشركة أ ظاهرة ولا جلسة عمل (كمن نسي بياناته)', s0.login === 'flex' && s0.usr === false, JSON.stringify(s0));
+  // كبقية قسم الشركة: مقفول بباقة لا تفتحه
+  const lk = parse(await js(`(async function(){try{window.__licKeep=_licSections;_licSections=new Set(['dash','settings']);await loginCoRefresh();return JSON.stringify({row:document.getElementById('loginCoRow').style.display})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('زر الخروج إلى شركة أخرى مقفول بباقة لا تفتح قسم الشركة (كبقية القسم)', lk.row === 'none', JSON.stringify(lk));
+  // والباقة تفتح القسم: يظهر مع اسم الشركة
+  const on = parse(await js(`(async function(){try{_licSections=new Set(Array.from(window.__licKeep||[]).concat(['company']));await loginCoRefresh();return JSON.stringify({row:document.getElementById('loginCoRow').style.display,cur:(document.getElementById('loginCoCur')||{}).textContent||'',login:document.getElementById('loginScreen').style.display})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('وبباقة تفتح قسم الشركة: يظهر الزر على شاشة الدخول مع اسم الشركة', on.row === '' && on.cur === N_A && on.login === 'flex', JSON.stringify(on));
+  await shot('3-login-row');
+  // القائمة: أسماء الشركات فقط — لا عملاء ولا رقم ضريبي ولا مستخدمون
+  const pk = parse(await js(`(async function(){try{document.querySelector('#loginCoRow button').click();await new Promise(function(r){setTimeout(r,400)});var el=document.getElementById('coPkList');return JSON.stringify({shown:document.getElementById('mCoPick').classList.contains('show'),cur:(document.getElementById('coPkCur')||{}).textContent||'',rows:el?el.children.length:-1,btns:el?el.querySelectorAll('button').length:-1,text:(el?el.innerText:'').replace(/\\s+/g,' ')})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  await shot('3-login-pick');
+  R('الخروج من شاشة الدخول يعرض قائمة الشركات بالأسماء فقط ويعلّم الشركة الحالية', pk.shown === true && pk.cur === N_A && pk.rows === 2 && pk.btns === 1 && pk.text.indexOf(N_A) >= 0 && pk.text.indexOf(N_B) >= 0 && pk.text.indexOf('مفتوحة الآن') >= 0 && ['عميل ألف', 'TAX-AAA-111', 'alfmgr', 'مدير ألف', 'ملاحظة ألف', 'QT-1001'].every(m => pk.text.indexOf(m) < 0), JSON.stringify(pk));
+  // الاختيار يمر بتأكيد التبديل نفسه
+  const cf = parse(await js(`(async function(){try{loginCoGo(${st.idB});await new Promise(function(r){setTimeout(r,400)});return JSON.stringify({pick:document.getElementById('mCoPick').classList.contains('show'),shown:document.getElementById('mCoSwitch').classList.contains('show'),from:document.getElementById('coSwFrom').textContent,to:document.getElementById('coSwTo').textContent})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('اختيار شركة من شاشة الدخول يمر بتأكيد التبديل باسمي الشركتين', cf.pick === false && cf.shown === true && cf.from === N_A && cf.to === N_B, JSON.stringify(cf));
+  // إلغاء: يبقى على شاشة الدخول كما هو
+  const cx = parse(await js(`(async function(){try{document.querySelector('#mCoSwitch .btn-s').click();await new Promise(function(r){setTimeout(r,250)});return JSON.stringify({sw:document.getElementById('mCoSwitch').classList.contains('show'),login:document.getElementById('loginScreen').style.display,row:document.getElementById('loginCoRow').style.display,cid:localStorage.getItem('pq5_cid')})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('إلغاء التبديل يبقي المستخدم على شاشة الدخول كما هي', cx.sw === false && cx.login === 'flex' && cx.row === '' && String(cx.cid) === String(st.idA), JSON.stringify(cx));
+  // التأكيد: نفس مسار التبديل (حفظ كامل ← تبديل ← إعادة تشغيل حقيقية)
+  await js(`(async function(){try{loginCoGo(${st.idB});await new Promise(function(r){setTimeout(r,300)});return 1}catch(e){return 'THROW:'+e.message}})()`);
+  st.phase = 4; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
+  await confirmSwitch('3-login-exit', N_B, cf);
+}
+
+// ============================================================
+// المرحلة 4 — الشركة باء بعد الخروج من شاشة دخول الشركة أ
+// ============================================================
+async function phase4(st) {
+  W('--- مرحلة 4: «' + N_B + '» بعد الخروج من شاشة دخول الشركة أ ---');
+  const m = parse(await js(MEM(A_MARK)));
+  R('الخروج من شاشة الدخول يعيد تشغيل البرنامج على الشركة المختارة فعلاً', !m.throw && String(m.cid) === String(st.idB), 'cid=' + m.cid + ' المتوقع ' + st.idB + (m.throw ? ' ' + m.throw : ''));
+  R('بيانات الشركة المختارة سليمة كما كانت', !m.throw && m.docName === N_B_DOC && names(m.clients).indexOf('عميل باء الأول') >= 0, JSON.stringify({ doc: m.docName, clients: names(m.clients) }));
+  R('لا أثر لبيانات الشركة التي خُرج منها', !m.throw && m.leakKeys.length === 0 && m.aOnly === null, 'مفاتيح: ' + JSON.stringify(m.leakKeys) + ' · aOnly=' + m.aOnly);
+  R('لا تعثر في تحميل الشركة', !m.throw && m.bootErr === null, 'pq5_boot_err=' + m.bootErr);
+  const lr = parse(await js(`(function(){try{return JSON.stringify({login:document.getElementById('loginScreen').style.display,row:document.getElementById('loginCoRow').style.display})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  R('شاشة الدخول بحسب مستخدمي الشركة المختارة — وبلا شاشة دخول لا زر خروج', lr.login === 'none' && lr.row === 'none', JSON.stringify(lr));
+  const ia = parse(await js(`window.proquote.companies.inspect(${st.idA}).then(function(x){return JSON.stringify(x)})`));
+  R('الخروج من شاشة دخول شركة لا يغيّر بياناتها (تُقرأ من ملفها هي)', ia.ok && ia.docName === N_A_DOC && ia.clients === 2 && ia.products === 1 && ia.quotes === 1 && ia.users === 1, JSON.stringify(ia));
+  st.phase = 5; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
+  await switchTo(st.idA, '4-to-a');
+}
+
+// ============================================================
+// المرحلة 5 — الشركة أ: العودة والاستعادة الحرفية
+// ============================================================
+async function phase5(st) {
+  W('--- مرحلة 5: العودة إلى «' + N_A + '» بعد إعادة تشغيل حقيقية ---');
   const m = await assertAIntact(st, 'العودة');
   R('شاشة الدخول تظهر لمستخدمي الشركة أ (المستخدمون لكل شركة)', m.loginShown === true, 'loginShown=' + m.loginShown);
   R('اسم الشركة النشطة عاد إلى الشريط الجانبي وعنوان النافذة', m.badge === N_A && String(m.title).indexOf(N_A) >= 0, m.badge + ' | ' + m.title);
@@ -257,16 +321,16 @@ async function phase3(st) {
   const dh = parse(await js(`(async function(){try{var s=ls(),keep=s.companyName;s.companyName='ProQuote';sv(K.s,s);go('company');await rCompL();await new Promise(function(r){setTimeout(r,300)});var hint='';var cs=document.querySelectorAll('#compList .sc');for(var i=0;i<cs.length;i++){var t=cs[i].innerText||'';if(t.indexOf('ما زال الاسم الافتراضي')>=0)hint=t}s=ls();s.companyName=keep;sv(K.s,s);go('company');return JSON.stringify({has:hint.indexOf('ما زال الاسم الافتراضي')>=0,name:hint.indexOf('ProQuote')>=0,keep:keep})}catch(e){return JSON.stringify({throw:e.message})}})()`));
   R('بطاقة الشركة تُنبّه إن بقي الاسم بالمستندات هو الاسم الافتراضي القديم', dh.has === true && dh.name === true && dh.keep === N_A_DOC, JSON.stringify(dh));
   // بدء سريع 1: إعادة تشغيل مقصودة قبل 10 ثوانٍ من البدء (كما يفعل تبديل الشركة)
-  st.phase = 4; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
+  st.phase = 6; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
   W('إعادة تشغيل سريعة 1 (t=' + Math.round((Date.now() - t0) / 1000) + ' ث)');
   wc.executeJavaScript(`window.proquote.relaunchApp()`, true).catch(() => {});
   await sleep(8000);
   R('إعادة التشغيل السريعة 1 تُنفَّذ', false, 'لم تُغلق العملية'); summary('COMPANY'); app.exit(1);
 }
 
-async function phase4(st) {
-  W('--- مرحلة 4: بدء سريع 2 + ذاكرة قديمة على القرص (كحالة أول تشغيل بعد التحديث) ---');
-  st.phase = 5; writeState(st);
+async function phase6(st) {
+  W('--- مرحلة 6: بدء سريع 2 + ذاكرة قديمة على القرص (كحالة أول تشغيل بعد التحديث) ---');
+  st.phase = 7; writeState(st);
   // على القرص ذاكرة لا تطابق قاعدة الشركة (نديم موجود عليها وسم مالك صحيح): كما
   // يحدث حين يتوقف ملف تخزين المتصفح عن الكتابة أياماً بينما القاعدة تتحدث.
   // الدفع إلى القاعدة ممنوع هنا كي تبقى القاعدة أحدث من الذاكرة.
@@ -285,8 +349,8 @@ async function phase4(st) {
   R('إعادة التشغيل السريعة 2 تُنفَّذ', false, 'لم تُغلق العملية'); summary('COMPANY'); app.exit(1);
 }
 
-async function phase5(st) {
-  W('--- مرحلة 5: بعد بدءتين سريعتين — لا تراجع ---');
+async function phase7(st) {
+  W('--- مرحلة 7: بعد بدءتين سريعتين — لا تراجع ---');
   const flag = fs.existsSync(bootFlagPath(st.idA)) ? fs.readFileSync(bootFlagPath(st.idA), 'utf8') : null;
   R('بدءتان سريعتان متتاليتان (إعادة تشغيل مقصودة) لا تُرجعان نسخة احتياطية قديمة', !hasPreRollback(st.idA) && (flag === null || Number(flag) < 3), 'علم الإقلاع: ' + flag);
   await assertAIntact(st, 'بعد بدءتين سريعتين');
@@ -300,31 +364,31 @@ async function phase5(st) {
   R('نسخة احتياطية يدوية للشركة أ (لملف خارجي)', b.success === true && fs.existsSync(bk), JSON.stringify(b));
   await js(`window.proquote.storage.setItem('__after_backup__','1')`);
   fs.writeFileSync(bootFlagPath(st.idA), '2');
-  st.aBackup = bk; st.phase = 6; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
+  st.aBackup = bk; st.phase = 8; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
   W('إعادة تشغيل بلا خروج نظيف (محاكاة تعثر الإقلاع الثالث)');
   app.relaunch(); app.exit(0);
 }
 
 // ============================================================
-// المرحلة 6 — تراجع آمن ثم التبديل إلى باء
+// المرحلة 8 — تراجع آمن ثم التبديل إلى باء
 // ============================================================
-async function phase6(st) {
-  W('--- مرحلة 6: تراجع تلقائي بعد 3 بدءات معطلة — بلا فقد ---');
+async function phase8(st) {
+  W('--- مرحلة 8: تراجع تلقائي بعد 3 بدءات معطلة — بلا فقد ---');
   R('التراجع التلقائي يحفظ القاعدة كما كانت أولاً (ملف ما قبل التراجع)', hasPreRollback(st.idA), '');
   const after = await js(`window.proquote.storage.getItem('__after_backup__')`);
   R('التراجع التلقائي يعيد آخر نسخة فعلاً', after === null, '__after_backup__=' + after);
   R('علم الاسترجاع المعلّق يُمسح بعد اكتمال التحميل', companies().isRestorePending() === false, '');
   await assertAIntact(st, 'بعد التراجع');
   await hideLogin();
-  st.phase = 7; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
-  await switchTo(st.idB, '6-to-b');
+  st.phase = 9; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
+  await switchTo(st.idB, '8-to-b');
 }
 
 // ============================================================
-// المرحلة 7 — الشركة باء: حذف الكل لا يعود + استعادة نسخة شركة أخرى محمية
+// المرحلة 9 — الشركة باء: حذف الكل لا يعود + استعادة نسخة شركة أخرى محمية
 // ============================================================
-async function phase7(st) {
-  W('--- مرحلة 7: «' + N_B + '» — حذف الكل والاستعادة المحمية ---');
+async function phase9(st) {
+  W('--- مرحلة 9: «' + N_B + '» — حذف الكل والاستعادة المحمية ---');
   const m0 = parse(await js(MEM(A_MARK)));
   R('بيانات الشركة باء سليمة بعد التبديل (اكتُتبت في المرة السابقة)', m0.docName === N_B_DOC && names(m0.clients).indexOf('عميل باء الأول') >= 0, JSON.stringify({ doc: m0.docName, clients: names(m0.clients) }));
   // حذف الكل: من الذاكرة ومن القاعدة (يعيد تحميل الصفحة)
@@ -348,7 +412,7 @@ out.c=localStorage.getItem('pq5_c');out.toast=(document.getElementById('TC')||{}
   await jsReload(`(async function(){try{pqFinishRestore(${Number(ok.keyCount) || 0});return 1}catch(e){return 'THROW:'+e.message}})()`);
   const m2 = parse(await js(MEM([])));
   R('بعد الاستعادة تُملأ الذاكرة من القاعدة المستعادة (لا بمسح يدوي)', m2.docName === N_A_DOC && m2.clients.length === 2 && m2.bootErr === null, JSON.stringify({ doc: m2.docName, clients: (m2.clients || []).length, bootErr: m2.bootErr }));
-  R('لا أخطاء غير معالجة في كل الإطلاقات السبع', (st.unhandled || 0) + UNHANDLED.length === 0, 'عددها: ' + ((st.unhandled || 0) + UNHANDLED.length));
+  R('لا أخطاء غير معالجة في كل الإطلاقات التسع', (st.unhandled || 0) + UNHANDLED.length === 0, 'عددها: ' + ((st.unhandled || 0) + UNHANDLED.length));
   const f = summary('COMPANY');
   try { fs.rmSync(STATE, { force: true }); } catch (_) {}
   app.exit(f ? 1 : 0);
@@ -444,7 +508,7 @@ function backupsOf(cFile) {
 // ============================================================
 // الفحص الكامل: كل إطلاقة تستأنف مرحلتها من الحالة المحفوظة
 // ============================================================
-const PHASES = { 1: phase1, 2: phase2, 3: phase3, 4: phase4, 5: phase5, 6: phase6, 7: phase7 };
+const PHASES = { 1: phase1, 2: phase2, 3: phase3, 4: phase4, 5: phase5, 6: phase6, 7: phase7, 8: phase8, 9: phase9 };
 async function runPhase() {
   const fresh = !fs.existsSync(STATE);
   isolate(fresh);
