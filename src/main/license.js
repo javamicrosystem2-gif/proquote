@@ -1,7 +1,7 @@
 // ============================================================
 // ProQuote — نظام الترخيص (المفتاح العام RSA-2048)
 // - بصمة فريدة للجهاز (machine fingerprint)
-// - نسخة تجريبية (30 يوماً) بمقاومة أساسية للتلاعب
+// - نسخة تجريبية (3 أشهر = 90 يوماً) بمقاومة أساسية للتلاعب
 // - تفعيل عبر خادم المطور (Supabase Edge Function) بترخيص مُوقَّع
 // - لا يحتوي هذا الملف على أي سرّ: المفتاح العام فقط (نشره آمن)
 //   المفتاح الخاص يسكن حصرياً في أسرار الدالة LICENSE_SIGNING_KEY
@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const db = require('./db');
 
 // إعدادات النظام
-const TRIAL_DAYS = 30;                    // مدة النسخة التجريبية
+const TRIAL_DAYS = 90;                    // مدة النسخة التجريبية: 3 أشهر (تُحتسب من يوم بدء التجربة، فيطول أمد التجربة الجارية تلقائياً)
 
 // ===== مفتاح الترخيص العام (التحقق فقط — لا يولّد تراخيص) =====
 // PQ_LICENSE_PUBKEY: للتشغيل المحلي/الفحص فقط (سيرفر وهمي بمفتاح خاص تجريبي) — بلا تأثير على الإنتاج
@@ -236,7 +236,13 @@ function getState() {
     startTrial();
     trialStart = now;
   }
+  return trialState(trialStart, now);
+}
 
+// حالة التجربة من يوم بدئها — دالة خالصة بلا ملفات (تُفحص بها المدة): النهاية تُحتسب من يوم البدء
+// بالمدة الحالية، فتمتد التجربة الجارية تلقائياً إذا طالت المدة
+function trialState(trialStart, now) {
+  now = now || Date.now();
   const trialEnd = trialStart + (TRIAL_DAYS * 24 * 60 * 60 * 1000);
   const daysLeft = Math.ceil((trialEnd - now) / (24 * 60 * 60 * 1000));
 
@@ -289,7 +295,9 @@ const _PKG_QUOTES = ['quotes','purchase', 'tech', 'receipt', 'auth', 'custom', '
 const _PKG_FINANCE = ['payments', 'sorecv', 'receivables', 'rcpt'];
 const _PKG_MGMT = ['company', 'clients', 'products', 'warehouse', 'mfg', 'documents', 'emp', 'notes'];
 const _PKG_SYSTEM = ['ei', 'adm'];
-const _ALL_SECTIONS = ALWAYS_OPEN_SECTIONS.concat(_PKG_QUOTES, _PKG_FINANCE, _PKG_MGMT, _PKG_SYSTEM);
+// قسم ERP: باقة مستقلة تُباع وحدها، ويدخل الباقة الشاملة والتجربة والباقات القديمة الكاملة
+const _PKG_ERP = ['erp'];
+const _ALL_SECTIONS = ALWAYS_OPEN_SECTIONS.concat(_PKG_QUOTES, _PKG_FINANCE, _PKG_MGMT, _PKG_SYSTEM, _PKG_ERP);
 
 const TIER_SECTIONS = {
   // الباقات الخمس الجديدة (نظام الاشتراكات بالأقسام)
@@ -298,7 +306,8 @@ const TIER_SECTIONS = {
   mgmt: ALWAYS_OPEN_SECTIONS.concat(_PKG_MGMT),
   system: ALWAYS_OPEN_SECTIONS.concat(_PKG_SYSTEM),
   full: _ALL_SECTIONS.slice(),
-  // التجربة: كل الأقسام 30 يوماً ثم قفل كامل (licEnforce)
+  erp: ALWAYS_OPEN_SECTIONS.concat(_PKG_ERP),
+  // التجربة: كل الأقسام 3 أشهر ثم قفل كامل (licEnforce)
   trial: _ALL_SECTIONS.slice(),
   // الباقات القديمة (solo/small/med/ulim/basic/professional/enterprise) وغير المعروفة:
   // كل الأقسام — لا ننزع من مشترك قديم شيئاً اشتراه
@@ -314,7 +323,7 @@ const TIER_SECTIONS = {
 // أسماء الباقات للعرض
 const TIER_NAMES = {
   quotes: 'باقة عروض الأسعار', finance: 'باقة الأمور المالية', mgmt: 'باقة الإدارة',
-  system: 'باقة النظام', full: 'الباقة الشاملة', trial: 'نسخة تجريبية',
+  system: 'باقة النظام', full: 'الباقة الشاملة', trial: 'نسخة تجريبية', erp: 'باقة ERP',
   solo: 'الباقة الفردية (كاملة)', small: 'باقة الشركات الصغيرة (كاملة)', med: 'باقة الشركات المتوسطة (كاملة)', ulim: 'الباقة الكبرى (كاملة)'
 };
 
@@ -350,7 +359,7 @@ function tierDisplayName(tier) {
 }
 
 // ---------- حد المستخدمين لكل باقة (0 = بلا حدود) ----------
-const TIER_MAX_USERS = { trial: 0, quotes: 1, finance: 1, mgmt: 1, system: 1, full: 0, solo: 1, small: 3, med: 8, ulim: 0, basic: 1, professional: 8, enterprise: 0 };
+const TIER_MAX_USERS = { trial: 0, quotes: 1, finance: 1, mgmt: 1, system: 1, full: 0, erp: 0, solo: 1, small: 3, med: 8, ulim: 0, basic: 1, professional: 8, enterprise: 0 };
 function maxUsersForTier(tier) { return (tier && TIER_MAX_USERS[tier] !== undefined) ? TIER_MAX_USERS[tier] : 0; }
 
 function getTier() {
@@ -423,7 +432,7 @@ async function activate(keyStr) {
 // تصدير للواجهة
 module.exports = {
   getMachineId, getShortDeviceId,
-  getState, isLicensed,
+  getState, trialState, isLicensed,
   getTier, hasFeature, getAvailableFeatures,
   getAllowedSections, sectionAllowed, tierDisplayName,
   activate,

@@ -130,6 +130,8 @@ function initBootFlag() {
           fs.copyFileSync(src, kept);
           try { if (fs.existsSync(src + '-wal')) fs.copyFileSync(src + '-wal', kept + '-wal'); } catch (_) {}
         } catch (ce) { kept = null; console.error('[boot] تعذر حفظ نسخة ما قبل التراجع:', ce.message); }
+        // وما تضيفه الوحدات الاختيارية (نظام ERP) يُحفظ كذلك قبل استبداله بما في النسخة
+        try { require('./extensions').notifyBeforeRestore({ kvFile: db.getDataPath() }); } catch (_) {}
         db.restoreBackup(backups[0].path);
         rollback = { backup: backups[0].name, kept };
         console.log('[boot] Rolled back to:', backups[0].name, kept ? '(القاعدة السابقة محفوظة: ' + path.basename(kept) + ')' : '');

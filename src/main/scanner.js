@@ -9,12 +9,47 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const { nativeImage } = require('electron');
+
+// قراءة صفحات الماسح من القرص وإرجاعها base64 مع نوع كل صفحة.
+// مسح 300dpi بصيغة PNG يبلغ 10–25MB للصفحة: يُحوَّل إلى JPEG (نحو 1–3MB) بلا فرق
+// مرئي على الورق — وكان حفظ صفحات PNG بالحجم الكامل يمتلئ به مخزن الملفات سريعاً
+function readAndCompress(files) {
+  return new Promise((resolve) => {
+    const filesB64 = [], types = [];
+    for (const fp of files) {
+      try {
+        let type = 'image/png', buf = null;
+        try {
+          const img = nativeImage.createFromPath(fp);
+          if (!img.isEmpty()) { const jpg = img.toJPEG(85); if (jpg && jpg.length) { buf = jpg; type = 'image/jpeg'; } }
+        } catch (_) {}
+        if (!buf) buf = fs.readFileSync(fp);
+        types.push(type);
+        filesB64.push(buf.toString('base64'));
+        try { fs.unlinkSync(fp); } catch (_) {}
+      } catch (e) { filesB64.push(null); types.push(null); }
+    }
+    const good = [], goodTypes = [];
+    filesB64.forEach((b, i) => { if (b) { good.push(b); goodTypes.push(types[i]); } });
+    if (!good.length) return resolve({ ok: false, error: 'تعذر قراءة الصور الممسوحة من القرص' });
+    resolve({ ok: true, files: good, types: goodTypes });
+  });
+}
 
 async function acquireScanner(cfg) {
   const c = cfg || {};
-  // وضع الاختبار بلا عتاد (نمط PQ_PRINT_DRY): مسار كامل عبر الجسر والواجهة حتى الحفظ
+  // وضع الاختبار بلا عتاد (PQ_SCAN_MOCK=1): صفحة PNG واحدة عبر الجسر والواجهة حتى الحفظ
   if (process.env.PQ_SCAN_MOCK === '1') {
-    return { ok: true, mock: true, files: ['iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='] };
+    return { ok: true, mock: true, files: ['iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='], types: ['image/png'] };
+  }
+  // وضع الاختبار الثاني (PQ_SCAN_MOCK=2): ملفات PNG جاهزة في PQ_SCAN_DIR تمثل مخرجات الماسح —
+  // تمرّ بقراءة القرص وضغط الصور أنفسهما بلا عتاد
+  if (process.env.PQ_SCAN_MOCK === '2') {
+    const dir = process.env.PQ_SCAN_DIR || os.tmpdir();
+    const fl = fs.readdirSync(dir).filter(f => f.toLowerCase().endsWith('.png')).sort().map(f => path.join(dir, f));
+    if (!fl.length) return { ok: false, error: 'لا توجد صفحات مسح في مجلد الاختبار' };
+    return readAndCompress(fl);
   }
   const outDir = c.outDir || os.tmpdir();
   const dpi = parseInt(c.dpi) || 300;
@@ -53,21 +88,12 @@ async function acquireScanner(cfg) {
       if (lines.some(l => l === 'NOSCANNER')) return resolve({ ok: false, error: 'لم يُكتشف ماسح ضوئي متصل — تأكد من توصيله وتثبيت تعريفه' });
       const errLine = lines.find(l => l.startsWith('ERR:'));
       if (errLine) return resolve({ ok: false, error: errLine.slice(4) });
-      const files = lines.filter(l => l.endsWith('.png') && fs.existsSync(l));
+      const files = lines.filter(l => l.toLowerCase().endsWith('.png') && fs.existsSync(l));
       if (!files.length) return resolve({ ok: false, error: 'لم يُستلم ملف من الماسح' });
       // القراءة في العملية الرئيسية وإرجاع base64 — الواجهة بلا Node (contextIsolation) ولا تستطيع require('fs')
-      const filesB64 = [];
-      for (const fp of files) {
-        try {
-          filesB64.push(fs.readFileSync(fp).toString('base64'));
-          try { fs.unlinkSync(fp); } catch (_) {}
-        } catch (e) { filesB64.push(null); }
-      }
-      const good = filesB64.filter(Boolean);
-      if (!good.length) return resolve({ ok: false, error: 'تعذر قراءة الصور الممسوحة من القرص' });
-      resolve({ ok: true, files: good });
+      readAndCompress(files).then(resolve);
     });
   });
 }
 
-module.exports = { acquireScanner };
+module.exports = { acquireScanner, readAndCompress };

@@ -27,14 +27,16 @@ const { contextBridge, ipcRenderer } = require('electron');
     if (!b || !b.cid) return;
     const owner = localStorage.getItem('pq5_cid');
     const need = b.first || b.pending || owner !== b.cid;
-    let restored = false, count = 0;
+    let restored = false, count = 0, failed = 0;
     if (need) {
       const all = ipcRenderer.sendSync('storage:getAllSync');
       if (all && typeof all === 'object') {
         try { sessionStorage.clear(); } catch (_) {}
         localStorage.clear();
-        for (const k in all) { try { localStorage.setItem(k, all[k]); count++; } catch (_) {} }
+        // مفتاح تعذّر تحميله (سقف ذاكرة الصفحة) لا يُهمَل بصمت: الذاكرة ناقصة فلا تُدفع فوق القاعدة
+        for (const k in all) { try { localStorage.setItem(k, all[k]); count++; } catch (_) { failed++; } }
         restored = true;
+        if (failed) { try { localStorage.setItem('pq5_boot_err', '1'); } catch (_) {} }
       } else if (owner === b.cid) {
         // تعذّرت قراءة القاعدة والذاكرة لهذه الشركة: تُترك كما هي ولا تُدفع فوق القاعدة
         localStorage.setItem('pq5_boot_err', '1');
@@ -49,7 +51,7 @@ const { contextBridge, ipcRenderer } = require('electron');
     if (restored) { try { sessionStorage.setItem('pq_restored', '1'); } catch (_) {} }
     // العلم يُمسح فقط بعد تحميل ناجح — وإلا تُعاد المحاولة في الإقلاع القادم
     if (b.pending && restored) ipcRenderer.send('storage:bootDone');
-    if (restored) { try { console.log('[boot] الشركة ' + b.cid + ' «' + b.name + '»: ' + count + ' مفتاحاً من قاعدتها في ' + (Date.now() - t0) + ' ملّي'); } catch (_) {} }
+    if (restored) { try { console.log('[boot] الشركة ' + b.cid + ' «' + b.name + '»: ' + count + ' مفتاحاً من قاعدتها في ' + (Date.now() - t0) + ' ملّي' + (failed ? (' — تعذر تحميل ' + failed + ' مفتاحاً (ذاكرة الصفحة ممتلئة)') : '')); } catch (_) {} }
   } catch (e) {
     try { console.error('[boot] تعذر تحميل الشركة:', e && e.message); } catch (_) {}
   }
@@ -65,6 +67,12 @@ contextBridge.exposeInMainWorld('proquote', {
   // ---------- حوارات الملفات ----------
   showSaveDialog: (options) => ipcRenderer.invoke('dialog:show-save', options),
   showOpenDialog: (options) => ipcRenderer.invoke('dialog:show-open', options),
+
+  // ---------- نظام ERP (قناة واحدة محددة الأوامر — الصلاحيات تُنفَّذ في الخلفية) ----------
+  erp: {
+    open: (ctx) => ipcRenderer.invoke('erp:open', ctx),
+    call: (method, args) => ipcRenderer.invoke('erp:call', method, args)
+  },
 
   // ---------- التخزين الدائم (بديل localStorage) ----------
   storage: {
@@ -82,6 +90,17 @@ contextBridge.exposeInMainWorld('proquote', {
     flush: () => ipcRenderer.invoke('storage:flush'),
     stats: () => ipcRenderer.invoke('storage:stats'),
     getMeta: () => ipcRenderer.invoke('storage:getMeta')
+  },
+
+  // ---------- بيانات ملفات المستندات: سجل مستقل لكل ملف في قاعدة الشركة (خارج ذاكرة الصفحة) ----------
+  docblobs: {
+    put: (id, data, type) => ipcRenderer.invoke('docblobs:put', id, data, type),
+    get: (id) => ipcRenderer.invoke('docblobs:get', id),
+    thumb: (id) => ipcRenderer.invoke('docblobs:thumb', id),
+    remove: (ids) => ipcRenderer.invoke('docblobs:remove', ids),
+    removeAll: () => ipcRenderer.invoke('docblobs:removeAll'),
+    keys: () => ipcRenderer.invoke('docblobs:keys'),
+    same: (id, signature) => ipcRenderer.invoke('docblobs:same', id, signature)
   },
 
   // ---------- الشركات (تعدد الشركات بعزل كامل) ----------
@@ -137,6 +156,9 @@ contextBridge.exposeInMainWorld('proquote', {
     sections: () => ipcRenderer.invoke('license:sections'),
     sectionAllowed: (sec) => ipcRenderer.invoke('license:sectionAllowed', sec)
   },
+
+  // ---------- حد محاولات تسجيل الدخول (اسم المستخدم وحده يُرسل — لا الرمز) ----------
+  loginThrottle: (action, name) => ipcRenderer.invoke('auth:throttle', action, name),
 
   // ---------- التخزين الآمن للملفات (FileStore) ----------
   files: {

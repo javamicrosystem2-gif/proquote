@@ -20,17 +20,24 @@ const db = require('./db');
 // الواجهة (القديمة) ترجع نسخة قديمة من ملفات الفاتورة الإلكترونية فوق ما
 // تحفظه العملية الرئيسية بعد أي تعديل. (قائمة صريحة: كل ما عداها ملك الواجهة)
 const MAIN_KEYS = ['ei_profiles_v1', 'ei_logs_v1', 'pq_files_index', '__data_version__', '__migrated__', '__migrated_date__'];
-// هوية الشركة على هذا الجهاز — محلية فقط، لا تُخزن في قاعدة الشركة
-const LOCAL_KEY = /^pq5_cid$/;
+// هوية الشركة على هذا الجهاز وقسم ERP المفتوح أخيراً (اختيار هذا الجهاز لا بيانات شركة) — محلية فقط، لا تُخزن في قاعدة الشركة
+const LOCAL_KEY = /^(pq5_cid|pqerp_prof:.*)$/;
+// بيانات ملفات المستندات (سجل لكل ملف) — تبقى في القاعدة وحدها ولا تُحمَّل في ذاكرة الصفحة
+// (سقفها نحو 10MB، وكانت الملفات كلها في مفتاح واحد تملؤه بعد صفحات مسح قليلة)
+const docblobs = require('./docblobs');
 
 function isMainKey(k) { return MAIN_KEYS.indexOf(String(k)) >= 0; }
 function isRendererKey(k) { return !isMainKey(k) && !LOCAL_KEY.test(String(k)); }
+// ما يُحمَّل في ذاكرة الواجهة من القاعدة: مفاتيح الواجهة دون سجلات الملفات
+function isBootKey(k) { return isRendererKey(k) && !docblobs.isBlobKey(k); }
 
 // بيانات الواجهة من قاعدة الشركة النشطة (المفاتيح التي تملكها الواجهة فقط)
+// تُقرأ مفتاحاً مفتاحاً لا دفعة واحدة: بيانات الملفات الكبيرة لا تُجلب أصلاً
 function rendererData() {
-  const all = db.getAll();
+  try { docblobs.migrate(); } catch (_) {}
   const out = {};
-  for (const k in all) if (isRendererKey(k)) out[k] = all[k];
+  const ks = db.keys();
+  for (let i = 0; i < ks.length; i++) if (isBootKey(ks[i])) out[ks[i]] = db.getItem(ks[i]);
   return out;
 }
 
@@ -68,15 +75,15 @@ function registerIpc() {
     if (!obj || typeof obj !== 'object') return { ok: false, error: 'bad-request' };
     if (companies.isSwitching()) return { ok: false, error: 'switching' };
     const clean = {};
-    for (const k in obj) if (isRendererKey(k)) clean[k] = obj[k];
+    for (const k in obj) if (isBootKey(k)) clean[k] = obj[k];
     db.setMany(clean);
     return { ok: true, n: Object.keys(clean).length };
   });
-  // مسح فعلي من القاعدة (وليس من الذاكرة فقط)
+  // مسح فعلي من القاعدة (وليس من الذاكرة فقط) — سجلات الملفات تُمسح بقناتها الخاصة
   ipcMain.handle('storage:removeKeys', (_e, keys) => {
     if (!Array.isArray(keys)) return false;
     if (companies.isSwitching()) return false;
-    db.removeKeys(keys.filter(isRendererKey));
+    db.removeKeys(keys.filter(isBootKey));
     return true;
   });
 
@@ -85,4 +92,4 @@ function registerIpc() {
   ipcMain.handle('companies:seedSettings', (_e, id, json) => companies.seedSettings(id, json));
 }
 
-module.exports = { registerIpc, isMainKey, isRendererKey, rendererData };
+module.exports = { registerIpc, isMainKey, isRendererKey, isBootKey, rendererData };

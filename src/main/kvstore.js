@@ -174,6 +174,9 @@ function createKvStore(opts) {
       }, metaExtra || {}),
       data
     };
+    // بيانات الوحدات الاختيارية (نظام ERP) تُضم في حقل ext قبل احتساب البصمة
+    const ext = require('./extensions').collectBackupExtras({ kvFile: dbFile });
+    if (ext) payload.ext = ext;
     const json = JSON.stringify(payload, null, 2);
     payload.checksum = require('crypto').createHash('sha256').update(json).digest('hex');
     const finalJson = JSON.stringify(payload, null, 2);
@@ -197,6 +200,8 @@ function createKvStore(opts) {
     } else if (parsed.data) data = parsed.data;
     else data = parsed;
     replaceAll(data);
+    // ما تضيفه الوحدات الاختيارية (نظام ERP) يعود مع النسخة — ونسخة أقدم منها لا تمس بياناتها
+    require('./extensions').applyBackupExtras(parsed.ext, { kvFile: dbFile });
     return { keyCount: Object.keys(data).length };
   }
 

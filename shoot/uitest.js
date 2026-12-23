@@ -20,12 +20,19 @@ function isolate() {
 async function run() {
   const out = [];
   const log = (s) => out.push(s);
+  // خلفية قسم ERP (قناة أوامره) يسجّلها بدء البرنامج العادي في خطوة بدء خاصة به؛ وهذا الوضع
+  // يخرج قبل خطوات البدء، فيُسجَّل القسم وحده كي يُفتح فعلاً في الاختبارين الأخيرين
+  try { require('../src/main/erp').register(); } catch (_) {}
   const win = new BrowserWindow({
     width: 1380, height: 850, show: true,
     webPreferences: { preload: path.join(__dirname, '..', 'src', 'main', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false }
   });
   const wc = win.webContents;
-  const js = (code) => wc.executeJavaScript(code, true);
+  // أخطاء وتحذيرات كونسول الصفحة تُرفق برسالة فشل السلسلة لتشخيص سببه
+  const cerr = [];
+  wc.on('console-message', (_e, level, message) => { try { if (level >= 2 && !/Security Warning/.test(message)) cerr.push(String(message).slice(0, 300)); } catch (_) {} });
+  wc.on('render-process-gone', (_e, d) => cerr.push('render process gone: ' + JSON.stringify(d)));
+  const js = async (code) => { try { return await wc.executeJavaScript(code, true); } catch (e) { cerr.push('JS FAIL: ' + String(e && e.message || e).slice(0, 200) + ' :: ' + String(code).slice(0, 160).replace(/s+/g, ' ')); throw e; } };
 
   const load = () => wc.loadFile(path.join(__dirname, '..', 'src', 'renderer', 'index.html'));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,6 +51,8 @@ async function run() {
   await js(`(function(){try{document.getElementById('loginScreen').style.display='none'}catch(e){} return true})()`);
 
   const R = (name, ok, extra) => log((ok ? '✅ ' : '✗ ') + name + (extra ? ' — ' + extra : ''));
+  // اختبار رمى خطأً لا يعلّق السلسلة: تُكتب النتائج حتى تلك النقطة ويُغلق البرنامج
+  try {
 
   // 1) فتح مودال الحركة المتعددة
   let t = await js(`(function(){try{openMvDoc('in');return document.getElementById('mMv').classList.contains('show') && document.querySelectorAll('#mvib tr').length>=2}catch(e){return 'ERR:'+e.message}})()`);
@@ -351,6 +360,231 @@ document.getElementById('wbcShowBc').checked=true;wbcPrev();
 const withSvg=prevFull.innerHTML.includes('<svg');
 return {noSvg:noSvg,black:black,withSvg:withSvg,ok:noSvg&&black&&withSvg}}catch(e){return 'ERR:'+e.message}})()`);
   R('ملصق الباركود: إخفاء الباركود يعمل + كل النصوص بالأسود', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+
+  // ===== التعديلات العشرة (9.24.0): بنود 3–9 و10 =====
+  // 45) عروض الأسعار: شيكبوكس «الإجمالي» يخفي/يظهر الإجمالي في النموذج فوراً وفي المعاينة، و«إجمالي الكميات» يعمل، ويُحفظان مع المستند ويُستعادان
+  t = await js(`(async function(){try{
+var wait=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+var base={id:'uitQ1',number:'QT-9001',date:'2026-12-15',expiry:'2027-01-14',status:'draft',currency:'ج.م',subject:'عرض الفحص',clientName:'عميل الفحص',items:[{productCode:'',description:'صنف أول',quantity:2,unitPrice:100,total:200},{productCode:'',description:'صنف ثان',quantity:3,unitPrice:50,total:150}],extraCols:[],subtotal:350,discount:0,tax:0,taxRate:0,shipping:0,total:350,showCode:true};
+var seed=function(o){localStorage.setItem('pq5_q',JSON.stringify([Object.assign(JSON.parse(JSON.stringify(base)),o)]))};
+go('quotes');await wait(400);
+seed({showTotal:true,showQtyTotal:true});vQ('uitQ1');await wait(400);var on=document.getElementById('pvC').innerHTML;
+seed({showTotal:false,showQtyTotal:false});vQ('uitQ1');await wait(400);var off=document.getElementById('pvC').innerHTML;
+var totOn=on.indexOf('<span>الإجمالي</span>')>=0&&on.indexOf('المجموع')>=0,qtyOn=/<span>إجمالي الكميات<\\/span><span>5(\\.0+)?<\\/span>/.test(on);
+var totOff=off.indexOf('<span>الإجمالي</span>')<0&&off.indexOf('المجموع')>=0,qtyOff=off.indexOf('إجمالي الكميات')<0;
+cm('mP');
+// النموذج: إجمالي الكميات يظهر سطره بالمجموع، والشيكبوكس يخفي سطر الإجمالي فوراً، ثم يُحفظان ويُستعادان
+seed({showTotal:true,showQtyTotal:true});edQ('uitQ1');await wait(500);
+var rows=document.querySelectorAll('#qib tr');rows[0].querySelector('.q-qty').value='2';rows[1].querySelector('.q-qty').value='3';
+var cbTot=document.getElementById('qTTotal'),cbQty=document.getElementById('qTQty');cbQty.checked=true;cbTot.checked=true;document.getElementById('qTTax').checked=false;recalc();
+var qtyRow=document.getElementById('qQtyRow');var qtyLive=!!qtyRow&&qtyRow.style.display==='flex'&&/^5(\\.0+)?$/.test(qtyRow.querySelector('span:last-child').textContent.trim());
+var totRow=document.getElementById('dtot').closest('div');var totShown=totRow.style.display!=='none';
+cbTot.checked=false;recalc();var totHidden=totRow.style.display==='none';
+cbTot.checked=true;recalc();var totBack=totRow.style.display!=='none';
+cbTot.checked=false;saveQ();await wait(300);
+var d=ld('pq5_q').find(function(x){return x.id==='uitQ1'});var saved=!!d&&d.showTotal===false&&d.showQtyTotal===true;
+edQ('uitQ1');await wait(500);recalc();
+var restored=document.getElementById('qTTotal').checked===false&&document.getElementById('qTQty').checked===true&&document.getElementById('dtot').closest('div').style.display==='none'&&document.getElementById('qQtyRow').style.display==='flex';
+try{cm('mQ')}catch(e){}
+return {totOn:totOn,qtyOn:qtyOn,totOff:totOff,qtyOff:qtyOff,qtyLive:qtyLive,totShown:totShown,totHidden:totHidden,totBack:totBack,saved:saved,restored:restored,
+  ok:totOn&&qtyOn&&totOff&&qtyOff&&qtyLive&&totShown&&totHidden&&totBack&&saved&&restored}}catch(e){return 'ERR:'+e.message}})()`);
+  R('عروض الأسعار: «الإجمالي» يخفي/يظهر الإجمالي في النموذج والمعاينة، و«إجمالي الكميات» يعمل، ويُحفظان ويُستعادان', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+
+  // 46) توليد الكود: منتج بلا كود يُولَّد له كود عند إضافته (ما دام عمود الكود ظاهراً) ويُحفظ في المنتج، وزر البند وزر «توليد أكواد» يملآن الناقص بأكواد فريدة، وبلا عمود الكود لا يُولَّد شيء
+  t = await js(`(async function(){try{
+var wait=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+var ps=ld('pq5_p');if(!ps.find(function(x){return x.id==='pnocode1'})){ps.push({id:'pnocode1',code:'',name:'منتج بلا كود',price:10,unit:'قطعة',at:9});sv('pq5_p',ps)}
+var s=ls();s.qShowCode=true;try{localStorage.setItem('pq5_s',JSON.stringify(s))}catch(e){}
+go('quotes');newQ();await wait(400);
+document.getElementById('qcn').value='عميل الأكواد';
+var chk=document.getElementById('qTCode');chk.checked=true;document.getElementById('qib').innerHTML='';
+addProdToQ('pnocode1');await wait(300);
+var r=document.querySelectorAll('#qib tr');var last=r[r.length-1];
+var autoCode=last.querySelector('.q-code').value,savedCode=(ld('pq5_p').find(function(x){return x.id==='pnocode1'})||{}).code||'';
+var prodAuto=/^P-\\d+$/.test(autoCode)&&autoCode===savedCode;
+addItem({description:'بند يدوي أ',quantity:1,unitPrice:5});addItem({description:'بند يدوي ب',quantity:1,unitPrice:5});await wait(200);
+r=document.querySelectorAll('#qib tr');var manual=[r[r.length-2],r[r.length-1]];
+var btn=manual[0].querySelector('button.dcg');var btnShown=!!btn&&btn.style.display!=='none';
+if(btn)btn.click();await wait(100);
+var rowCode=manual[0].querySelector('.q-code').value,rowBtnGone=manual[0].querySelector('button.dcg').style.display==='none';
+var all=document.querySelector('#mQ button[onclick="docGenAllCodes(this)"]');var allBtn=!!all;if(all)all.click();await wait(150);
+var codes=Array.from(document.querySelectorAll('#qib tr .q-code')).map(function(x){return x.value.trim()});
+var uniq=codes.length===3&&codes.every(function(v){return v.length>0})&&codes.filter(function(v,i){return codes.indexOf(v)===i}).length===3&&codes.every(function(v){return /^(P|Q)-\\d+$/.test(v)});
+var kept=codes.indexOf(autoCode)>=0;
+// عمود الكود مخفي: لا خلايا كود، وزر «توليد أكواد» يرفض برسالة ولا يولّد شيئاً
+newQ();await wait(300);chk=document.getElementById('qTCode');chk.checked=false;document.getElementById('qib').innerHTML='';document.getElementById('qcn').value='عميل الأكواد';
+addItem({description:'بلا عمود كود',quantity:1,unitPrice:5});await wait(150);
+var noCol=!document.querySelector('#qib input[placeholder="الكود"]');
+all=document.querySelector('#mQ button[onclick="docGenAllCodes(this)"]');if(all)all.click();await wait(150);
+var refused=(Array.from(document.querySelectorAll('#TC .tt')).map(function(x){return x.textContent}).join('|')).indexOf('عمود «الكود» غير ظاهر')>=0;
+var stillEmpty=!ld('pq5_p').find(function(x){return x.name==='بلا عمود كود'})&&!document.querySelector('#qib .q-code');
+try{cm('mQ')}catch(e){}
+return {autoCode:autoCode,prodAuto:prodAuto,btnShown:btnShown,allBtn:allBtn,rowCode:rowCode,rowBtnGone:rowBtnGone,codes:codes,uniq:uniq,kept:kept,noCol:noCol,refused:refused,stillEmpty:stillEmpty,
+  ok:prodAuto&&btnShown&&allBtn&&/^Q-\\d+$/.test(rowCode)&&rowBtnGone&&uniq&&kept&&noCol&&refused&&stillEmpty}}catch(e){return 'ERR:'+e.message}})()`);
+  R('توليد الكود: منتج بلا كود يُولَّد له كود عند إضافته ويُحفظ، وزر البند و«توليد أكواد» يملآن الناقص بأكواد فريدة، وبلا عمود الكود يُرفض', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+
+  // 47) «ملصق ليبل»: زر في معاينة كل عرض، ويبني ملصقات البنود بالتحكم الكامل (اختيار البنود، النسخ، الشعار، الهيدر، الرقم، الكود، الوصف، الكمية، السعر، الإجمالي، العميل، الإطار) وعلى ورق A4 بصفوف ثابتة لكل ورقة أو ملصق حراري واحد في كل صفحة، والطباعة تمر بالمقاسات
+  t = await js(`(async function(){try{
+var wait=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+var q={id:'uitQ3',number:'QT-9003',date:'2026-12-15',expiry:'2027-01-14',status:'draft',currency:'ج.م',subject:'عرض الليبل',clientName:'عميل الليبل',items:[{productCode:'P-5001',description:'صنف ليبل أول',quantity:2,unitPrice:100,total:200},{productCode:'P-5002',description:'صنف ليبل ثان',quantity:3,unitPrice:50,total:150},{productCode:'',description:'صنف ليبل ثالث',quantity:1,unitPrice:30,total:30}],extraCols:[{key:'c1',label:'اللون'}],subtotal:380,discount:0,tax:0,taxRate:0,shipping:0,total:380,showCode:true};
+localStorage.setItem('pq5_q',JSON.stringify([q]));
+localStorage.setItem('pq5_tf',JSON.stringify([{id:'uitTf1',number:'TF-9001',date:'2026-12-15',clientName:'عميل الفني',currency:'ج.م',items:[{name:'بند فني أول',quantity:2,price:100},{name:'بند فني ثان',quantity:1,price:300}]}]));
+go('quotes');vQ('uitQ3');await wait(400);
+var btn=document.getElementById('pvLblBtn');var shown=!!btn&&btn.style.display!=='none'&&btn.textContent.indexOf('ملصق ليبل')>=0;
+var kinds=Object.keys(_QLP_KINDS).length,ctxLbl=!!(PRN_CTX_LBL&&PRN_CTX_LBL.qlabel);
+qlpOpen();await wait(400);
+var open=document.getElementById('mQlp').classList.contains('show'),items=_qlpItems.length,names=_qlpItems.map(function(x){return x.name}).join('|');
+document.getElementById('qlpCopies').value='2';var b=_qlpBuild();
+var a4=b.a4&&b.n===6&&b.pages===1&&b.W===210&&b.H===297&&b.per>=6&&(b.body.match(/class="qlp-lb"/g)||[]).length===6&&b.body.indexOf('صنف ليبل أول')>=0&&b.body.indexOf('صنف ليبل ثالث')>=0&&b.css.indexOf('border:0.3mm dashed')>=0;
+var many=(document.getElementById('qlpCopies').value='40',_qlpBuild());var sheets=many.n===120&&many.pages===Math.ceil(many.n/many.per)&&many.pages>1&&(many.body.match(/class="qlp-pg"/g)||[]).length===many.pages&&/page-break-after:always/.test(many.css);
+document.getElementById('qlpCopies').value='1';
+var st=ls();st.logo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';try{localStorage.setItem('pq5_s',JSON.stringify(st))}catch(e){}
+document.getElementById('qlpPrice').checked=true;document.getElementById('qlpTotal').checked=true;document.getElementById('qlpClient').checked=true;document.getElementById('qlpNum').checked=true;qlpPrev();
+var full=_qlpBuild().body;
+var fullOk=/السعر:/.test(full)&&/الإجمالي:/.test(full)&&/الكمية:/.test(full)&&full.indexOf('P-5001')>=0&&full.indexOf('عميل الليبل')>=0&&full.indexOf('class="qlp-lg"')>=0&&full.indexOf('class="qlp-co"')>=0&&/class="qlp-n">1</.test(full);
+['qlpLogo','qlpHead','qlpNum','qlpCode','qlpDesc','qlpQty','qlpPrice','qlpTotal','qlpClient','qlpBorder'].forEach(function(id){document.getElementById(id).checked=false});qlpPrev();
+var bBare=_qlpBuild(),bare=bBare.body;
+var bareOk=bare.indexOf('class="qlp-lg"')<0&&bare.indexOf('class="qlp-co"')<0&&bare.indexOf('class="n"')<0&&bare.indexOf('class="qlp-cd"')<0&&bare.indexOf('class="qlp-nm"')<0&&bare.indexOf('الكمية:')<0&&bare.indexOf('السعر:')<0&&bare.indexOf('الإجمالي:')<0&&bare.indexOf('عميل الليبل')<0&&bBare.css.indexOf('border:0.3mm dashed')<0&&bare.indexOf('صنف ليبل')<0;
+document.getElementById('qlpSize').value='roll80';document.getElementById('qlpDesc').checked=true;qlpOnSize();qlpPrev();var b4=_qlpBuild();
+// مقاس الورقة (@page) في مستند الطباعة الموحّد لا في تنسيق الملصق نفسه
+var roll=b4.W===80&&b4.H>0&&b4.pages===b4.n&&b4.n===3&&/size:80mm/.test(_qlpPrintHtml(b4))&&b4.css.indexOf('@page')<0&&b4.body.indexOf('صنف ليبل ثان')>=0;
+document.getElementById('qlpSize').value='custom';document.getElementById('qlpW').value='50';document.getElementById('qlpH').value='30';qlpOnSize();var b5=_qlpBuild();
+var custom=b5.W===50&&b5.H===30&&b5.pages===3&&/size:50mm 30mm/.test(_qlpPrintHtml(b5));
+var cap=null,orig=window.pqPrint;window.pqPrint=function(o){cap=o};try{qlpPrint()}finally{window.pqPrint=orig}
+var printed=!!cap&&cap.ctx==='qlabel'&&cap.pageWmm===50&&cap.pageHmm===30&&cap.pageAuto===false&&cap.marginMode==='none'&&cap.body.indexOf('class="qlp-lb"')>=0&&cap.body.indexOf('<style')>=0&&/@page\{size:50mm 30mm/.test(cap.body);
+qlpTogAll(false);var zero=_qlpBuild().n===0;cap=null;window.pqPrint=function(o){cap=o};try{qlpPrint()}finally{window.pqPrint=orig}
+var none=!cap&&(Array.from(document.querySelectorAll('#TC .tt')).map(function(x){return x.textContent}).join('|')).indexOf('اختر بنداً واحداً على الأقل')>=0;
+qlpTogAll(true);_qlpItems.forEach(function(x,i){if(i)qlpTog(x.i,false)});var one=_qlpBuild();var oneOk=one.n===1&&one.body.indexOf('صنف ليبل أول')>=0&&one.body.indexOf('صنف ليبل ثان')<0;
+var prev=((document.getElementById('qlpPrev')||{}).shadowRoot||{}).innerHTML||'';var prevOk=prev.indexOf('class="qlp-lb"')>=0;
+try{cm('mQlp')}catch(e){}
+// عرض فني: الزر ظاهر والأداة تقرأ بنوده
+vTf('uitTf1');await wait(400);var tfBtn=document.getElementById('pvLblBtn');var tfShown=!!tfBtn&&tfBtn.style.display!=='none';
+var tfItems='';try{tfItems=_qlpLoad('tech','uitTf1').map(function(x){return x.name}).join('|')}catch(e){tfItems='ERR:'+e.message}
+try{cm('mP')}catch(e){}
+return {shown:shown,kinds:kinds,ctxLbl:ctxLbl,open:open,items:items,names:names,per:b.per,a4:a4,sheets:sheets,fullOk:fullOk,bareOk:bareOk,roll:roll,custom:custom,printed:printed,zero:zero,none:none,oneOk:oneOk,prevOk:prevOk,tfShown:tfShown,tfItems:tfItems,
+  ok:shown&&kinds===7&&ctxLbl&&open&&items===3&&names.indexOf('صنف ليبل أول')>=0&&a4&&sheets&&fullOk&&bareOk&&roll&&custom&&printed&&zero&&none&&oneOk&&prevOk&&tfShown&&tfItems==='بند فني أول|بند فني ثان'}}catch(e){return 'ERR:'+e.message}})()`);
+  R('«ملصق ليبل»: زر في المعاينة (عروض الأسعار والعرض الفني) ويبني الملصقات بتحكم كامل: البنود والنسخ وكل عناصر الملصق، وورق A4 بصفوف ثابتة لكل ورقة أو ملصق حراري/حر واحد في كل صفحة، والطباعة تمر بالمقاسات', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+
+  // 48) الشروط والأحكام (أعدادات الأعمدة) تُبنى في صفحة العرض نفسها بعد المعلومات الإضافية/الملاحظات إن بقي مساحة — جدول ينقسم بين الصفحات لا فاصل صفحات — في عروض الأسعار والعرض الفني
+  t = await js(`(async function(){try{
+var wait=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+var terms={enabled:true,items:{t_pay:'الدفع نقداً أو بالتحويل البنكي خلال 7 أيام من تاريخ العرض.',t_del:'التسليم خلال 15 يوم عمل من تاريخ اعتماد العرض.',t_war:'الضمان سنة كاملة على مصنوعاتنا من تاريخ التسليم.',t_ret:'لا تُرد البضائع المخصصة أو المصنعة بطلب العميل.',t_dim:'الأبعاد بالسنتيمتر تقريبية وتحتمل فرق التصنيع.',t_col:'الألوان حسب العينة المعتمدة من العميل.',t_gen:'هذا العرض ساري لمدة 30 يوماً من تاريخه.'},labels:{}};
+var pagesBefore=function(s){return (s.match(/class="pg["']/g)||[]).length};
+var check=function(h){var i=h.indexOf('class="pq-terms"');if(i<0)return {found:false};var tail=h.slice(i);
+  return {found:true,samePage:h.indexOf('id="qPA"')>=0&&h.indexOf('id="qPA"')<i&&h.indexOf('<table')<i&&pagesBefore(h)===0,noBreak:!/page-break-before|break-before/.test(tail),table:tail.indexOf('<table')>=0&&/break-inside:avoid/.test(tail),splitOk:/break-inside:avoid/.test(tail)&&!/pq-terms[^>]*page-break-inside:avoid/.test(tail),
+    all:['الدفع نقداً','التسليم خلال 15','الضمان سنة','لا تُرد البضائع','الأبعاد بالسنتيمتر','الألوان حسب','ساري لمدة 30'].every(function(x){return tail.indexOf(x)>=0}),title:tail.indexOf('الشروط والأحكام')>=0}};
+var q={id:'uitQ4',number:'QT-9004',date:'2026-12-15',expiry:'2027-01-14',status:'draft',currency:'ج.م',subject:'عرض الشروط',clientName:'عميل الشروط',notes:'ملاحظة تجريبية قبل الشروط',items:[{productCode:'P-6001',description:'صنف شروط أول',quantity:1,unitPrice:200,total:200},{productCode:'P-6002',description:'صنف شروط ثان',quantity:1,unitPrice:100,total:100}],extraCols:[],subtotal:300,discount:0,tax:0,taxRate:0,shipping:0,total:300,showCode:true,showTotal:true,terms:terms};
+localStorage.setItem('pq5_q',JSON.stringify([q]));
+localStorage.setItem('pq5_tf',JSON.stringify([{id:'uitTf2',number:'TF-9002',date:'2026-12-15',clientName:'عميل الشروط',currency:'ج.م',items:[{name:'بند فني شروط أول',quantity:1,price:200},{name:'بند فني شروط ثان',quantity:1,price:100}],extraInfo:'معلومات إضافية تجريبية قبل الشروط',terms:terms}]));
+go('quotes');vQ('uitQ4');await wait(400);
+var h=document.getElementById('pvC').innerHTML;var cq=check(h);
+var afterNotes=h.indexOf('ملاحظة تجريبية قبل الشروط')>=0&&h.indexOf('ملاحظة تجريبية قبل الشروط')<h.indexOf('class="pq-terms"');
+try{cm('mP')}catch(e){}
+vTf('uitTf2');await wait(400);
+var h2=document.getElementById('pvC').innerHTML;var ct=check(h2);ct.afterInfo=h2.indexOf('معلومات إضافية تجريبية قبل الشروط')>=0&&h2.indexOf('معلومات إضافية تجريبية قبل الشروط')<h2.indexOf('class="pq-terms"');
+try{cm('mP')}catch(e){}
+return {q:cq,afterNotes:afterNotes,tf:ct,ok:cq.found&&cq.samePage&&cq.noBreak&&cq.table&&cq.splitOk&&cq.all&&cq.title&&afterNotes&&ct.found&&ct.samePage&&ct.noBreak&&ct.table&&ct.splitOk&&ct.all&&ct.title&&ct.afterInfo}}catch(e){return 'ERR:'+e.message}})()`);
+  R('الشروط والأحكام من أعدادات الأعمدة: في صفحة العرض نفسها بعد الملاحظات بلا فاصل صفحات، جدول ينقسم بين الصفحات — في عروض الأسعار والعرض الفني', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+
+  // 49) الفترة التجريبية 3 أشهر (90 يوماً) — تُفحص بالدالة الخالصة trialState بلا أي ملف ترخيص
+  // (موقع الترخيص الثاني في مجلد المستخدم حقيقي، فلا يُقرأ ولا يُكتب في الاختبار)
+  {
+    const lic = require('../src/main/license'), D = 86400000, now = Date.now();
+    let t49 = { ok: false, why: 'لم يُنفَّذ' };
+    try {
+      const a = lic.trialState(now, now), b = lic.trialState(now - 40 * D, now), c = lic.trialState(now - 91 * D, now);
+      const days = Math.round((a.trialEnd - a.trialStart) / D);
+      t49 = { days, left0: a.daysLeft, left40: b.daysLeft, msg40: b.message, after91: c.status, ok: lic.TRIAL_DAYS === 90 && a.status === 'trial' && days === 90 && a.daysLeft === 90 && b.status === 'trial' && b.daysLeft === 50 && String(b.message).indexOf('50 يوم') >= 0 && c.status === 'expired' };
+    } catch (e) { t49 = { ok: false, err: String(e && e.message || e) }; }
+    R('الفترة التجريبية: 90 يوماً (3 أشهر) من أول تشغيل والعدّ التنازلي بها (تجربة بدأت قبل 40 يوماً يتبقى لها 50)', t49.ok === true, JSON.stringify(t49));
+  }
+
+  // ===== قسم ERP: عزله عن البرنامج =====
+  // 43) القسم يتبع قفل الباقة: خارجها ظاهر بشارة قفل والدخول مقفول (بلا تحميل ملفاته)، وداخلها يفتح
+  // عدد ملفات القسم يُقرأ من محمّله (ملفات js فقط — التنسيق رابط لا سكربت) فلا يتعطل الاختبار كلما أُضيف ملف
+  const erpJs = (() => { try { const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'erp-boot.js'), 'utf8'); const m = /\[([^\]]*)\]/.exec(src); return m ? m[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter((f) => /\.js$/.test(f)).length : 0; } catch (_) { return 0; } })();
+  t = await js(`(async function(){
+var WANT=${erpJs};
+var item=function(){return Array.from(document.querySelectorAll('.sb-it')).find(function(i){return (i.getAttribute('onclick')||'').includes("go('erp')")})};
+var nErp=function(){return document.querySelectorAll('script[src^="erp/"]').length};
+var base=nErp();
+var realGate=window._secGate,olm=window.openLicenseModal,opened=0;window.openLicenseModal=function(){opened++};
+try{
+_licSections=new Set(['dash','settings','products']);_licPkgName='باقة مالية';applySidebarVisibility();
+var el=item(),c=el?String(getComputedStyle(el,'::after').content||'').replace(/"/g,''):'';
+var lockedOut=!!el&&el.classList.contains('sec-locked')&&el.style.display!=='none'&&c.charCodeAt(0)===61475;
+// بوابة الأقسام الحقيقية إن وُجدت (تُبنى من الترخيص عند البدء) وإلا مثلها منطقاً
+var gate=typeof realGate==='function'?realGate:function(p){return _licSections.has(p)};
+var gateSaysNo=gate('erp')===false;
+window._secGate=gate;
+go('erp');
+await new Promise(function(r){setTimeout(r,450)});
+var stayed=!document.getElementById('p-erp').classList.contains('on')&&nErp()===base;
+_licSections.add('erp');applySidebarVisibility();
+el=item();c=String(getComputedStyle(el,'::after').content||'').replace(/"/g,'');
+var unlocked=!!el&&!el.classList.contains('sec-locked')&&el.style.display===''&&c.charCodeAt(0)!==61475;
+go('erp');
+var n=0;while(nErp()<WANT&&++n<120)await new Promise(function(r){setTimeout(r,100)});
+var pg=document.getElementById('p-erp');
+n=0;while(!pg.querySelector('.pqe-top')&&++n<60)await new Promise(function(r){setTimeout(r,100)});
+await new Promise(function(r){setTimeout(r,900)});
+// أول استخدام: لا أقسام بعد — بطاقة اختيار المهنة بقائمة المهن، وإضافة القسم تنشئه بأدواته وحقوله وتفتح شاشاته
+var first={card:!!pg.querySelector('.pqe-card'),opts:pg.querySelectorAll('.pqe-card option').length,tabs0:pg.querySelectorAll('.pqe-tab').length};
+if(first.card&&window.PQERP&&PQERP.vm){PQERP.vm.pick='supermarket';await PQERP.vm.addFirst();n=0;while(pg.querySelectorAll('.pqe-tab').length<11&&++n<80)await new Promise(function(r){setTimeout(r,100)})}
+var tabs=pg.querySelectorAll('.pqe-tab').length;
+return {lockedOut:lockedOut,gateSaysNo:gateSaysNo,stayed:stayed,upg:opened,realGate:typeof realGate==='function',unlocked:unlocked,on:pg.classList.contains('on'),files:nErp(),tabs:tabs,first:first,
+  profSwitch:!!pg.querySelector('.pqe-prof'),enabled:window.PQERP?JSON.stringify(PQERP.S.enabled):'',
+  ok:lockedOut&&gateSaysNo&&stayed&&(typeof realGate!=='function'||opened>=1)&&unlocked&&pg.classList.contains('on')&&nErp()===WANT&&tabs===11&&(!first.card||(first.tabs0===0&&first.opts===21&&!!pg.querySelector('.pqe-prof')))}
+}catch(e){return 'ERR:'+e.message}
+finally{window.openLicenseModal=olm}})()`);
+  R('قسم ERP يتبع قفل الباقة: خارجها بشارة قفل ولا يفتح ولا يحمّل ملفاته، وداخلها يفتح', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+  // تعاد بوابة الترخيص الحقيقية كما كانت لبقية الاختبارات
+  await js(`(function(){try{window._secGate=undefined;licApplySections();return 1}catch(e){return 'ERR:'+e.message}})()`);
+
+  // 44) تعطل أحد ملفات القسم: رسالة داخل القسم وحده وبقية الأقسام تعمل، و«إعادة المحاولة» يشفيه بعد عودة الملف
+  const erpFile = path.join(__dirname, '..', 'src', 'renderer', 'erp', '60-stock.js'), erpParked = erpFile + '.uitest-parked';
+  let t44 = 'ERR: لم يبدأ', t44b = { ok: false, why: 'لم يُنفَّذ' };
+  try { fs.unlinkSync(erpParked); } catch (_) {}
+  try {
+    fs.renameSync(erpFile, erpParked);
+    await load();
+    await sleep(4000);
+    await js(`(function(){try{document.getElementById('loginScreen').style.display='none'}catch(e){} return true})()`);
+    t44 = await js(`(async function(){try{
+var pg=document.getElementById('p-erp'),n=0;
+go('erp');
+while(!pg.querySelector('button[onclick="erpRetry()"]')&&++n<120)await new Promise(function(r){setTimeout(r,100)});
+var hasBox=!!pg.querySelector('button[onclick="erpRetry()"]')&&pg.textContent.indexOf('تعذر تحميل نظام ERP')>=0;
+var shown=pg.classList.contains('on');
+var outside=Array.from(document.querySelectorAll('body *')).filter(function(e){return !pg.contains(e)&&!e.contains(pg)&&(e.textContent||'').indexOf('تعذر تحميل نظام ERP')>=0}).length;
+var hostModals=document.querySelectorAll('.mo.show').length;
+var o={},err='';
+try{go('products');o.products=document.getElementById('p-products').classList.contains('on')&&!pg.classList.contains('on')}catch(e){err+=' go-products:'+e.message}
+try{openPM();var m=document.querySelector('.mo.show');o.modal=!!m;if(m)cm(m.id)}catch(e){err+=' openPM:'+e.message}
+try{go('dash');o.dash=document.getElementById('p-dash').classList.contains('on')}catch(e){err+=' go-dash:'+e.message}
+return {hasBox:hasBox,shown:shown,outside:outside,hostModals:hostModals,o:o,err:err}
+}catch(e){return 'ERR:'+e.message}})()`);
+  } finally {
+    // الملف يعود إلى مكانه في كل حال — لا يُترك مصدر البرنامج معطوباً
+    try { fs.renameSync(erpParked, erpFile); } catch (_) {}
+  }
+  if (fs.existsSync(erpFile)) {
+    t44b = await js(`(async function(){try{
+var pg=document.getElementById('p-erp'),btn=pg.querySelector('button[onclick="erpRetry()"]'),WANT=${erpJs},nErp=function(){return document.querySelectorAll('script[src^="erp/"]').length};
+if(!btn)return {ok:false,why:'no retry button'};
+btn.click();
+var n=0;while((nErp()<WANT||!pg.querySelector('.pqe-top'))&&++n<150)await new Promise(function(r){setTimeout(r,100)});
+await new Promise(function(r){setTimeout(r,900)});
+var healed=!pg.querySelector('button[onclick="erpRetry()"]')&&pg.textContent.indexOf('تعذر تحميل نظام ERP')<0&&nErp()===WANT&&pg.querySelectorAll('.pqe-tab').length===11;
+go('erp');
+return {healed:healed,on:pg.classList.contains('on'),files:nErp(),tabs:pg.querySelectorAll('.pqe-tab').length,ok:healed&&pg.classList.contains('on')}
+}catch(e){return 'ERR:'+e.message}})()`);
+  }
+  R('تعطل تحميل ERP: رسالة داخل القسم وحده وبقية الأقسام تعمل، و«إعادة المحاولة» يشفيه بعد عودة الملف',
+    typeof t44 === 'object' && t44.hasBox === true && t44.shown === true && t44.outside === 0 && t44.hostModals === 0 && t44.o.products === true && t44.o.modal === true && t44.o.dash === true && !t44.err && fs.existsSync(erpFile) && t44b && t44b.ok === true,
+    (typeof t44 === 'string' ? t44 : JSON.stringify(t44)) + ' | ' + (typeof t44b === 'string' ? t44b : JSON.stringify(t44b)));
+
+  } catch (e) { R('السلسلة تصل آخر اختبار بلا خطأ يوقفها', false, String(e && e.message || e).slice(0, 300) + (cerr.length ? ' | كونسول: ' + cerr.slice(-4).join(' ‖ ').slice(0, 900) : '')); }
 
   const passed = out.filter((l) => l.startsWith('✅')).length;
   log('=== ' + passed + '/' + (out.length) + ' ===');

@@ -90,6 +90,15 @@ function importDataObject(dataObj) {
     }
   }
 
+  // بيانات ملفات المستندات من تصدير جديد (سجل مستقل لكل ملف) — ثم ترحيل ما استُورد ببياناته داخل pq5_dc
+  try {
+    const blobs = require('./docblobs');
+    if (dataObj.docBlobs && typeof dataObj.docBlobs === 'object') {
+      for (const id of Object.keys(dataObj.docBlobs)) { try { blobs.put(id, dataObj.docBlobs[id], ''); imported++; } catch (_) {} }
+    }
+    blobs.migrate();
+  } catch (_) {}
+
   db.forceFlush();
   return imported;
 }

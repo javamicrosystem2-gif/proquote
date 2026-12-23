@@ -120,10 +120,20 @@ async function runRace() {
   // 5) إطلاقان في اللحظة نفسها على مجلد واحد: نسخة واحدة فقط تبقى
   await app.whenReady();
   const a = spawnOther(), b = spawnOther();
-  await sleep(11000);
-  const alive = (p) => { try { process.kill(p, 0); return true; } catch (_) { return false; } };
-  const n = (alive(a.pid) ? 1 : 0) + (alive(b.pid) ? 1 : 0);
-  R('إطلاقان في اللحظة نفسها: تبقى نسخة واحدة فقط', n === 1, 'أحياء=' + n);
+  // الحكم بحالة خروج العملية نفسها (exitCode) لا بفتح رقمها: جسم عملية خرجة قد يبقى مفتوحاً لحظة
+  // فيُحسب حيّاً. الخاسر يخرج عادة خلال 3–6 ثوانٍ وقد يطول تحت الحمل (إقلاع فاحص آخر معه)،
+  // فالمهلة 30 ثانية: بقاء الاثنتين بعدها هو العطل، وزمن خروج كل منهما يُسجَّل
+  const out = { a: null, b: null };
+  const t0 = Date.now();
+  a.on('exit', (code) => { out.a = { code, at: Date.now() - t0 }; });
+  b.on('exit', (code) => { out.b = { code, at: Date.now() - t0 }; });
+  const running = (p) => p.exitCode === null && p.signalCode === null;
+  while (Date.now() - t0 < 30000 && running(a) && running(b)) await sleep(250);
+  await sleep(1500); // مهلة قصيرة: هل تتبع الثانية الأولى بالخروج؟
+  const st = (x, p) => running(p) ? 'حيّة' : 'خرجت ' + p.exitCode + ' بعد ' + ((x && x.at) || '?') + ' ملّي';
+  const n = (running(a) ? 1 : 0) + (running(b) ? 1 : 0);
+  const loser = running(a) ? out.b : out.a;
+  R('إطلاقان في اللحظة نفسها: تبقى نسخة واحدة فقط', n === 1 && !!loser && loser.code === 0, 'أحياء=' + n + ' · أ=' + st(out.a, a) + ' · ب=' + st(out.b, b));
   try { a.kill(); } catch (_) {}
   try { b.kill(); } catch (_) {}
   R('لا أخطاء غير معالجة', UNHANDLED.length === 0, 'عددها: ' + UNHANDLED.length + (UNHANDLED.length ? ' — ' + UNHANDLED[0] : ''));

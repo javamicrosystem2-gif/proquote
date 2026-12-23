@@ -99,6 +99,23 @@ async function jsReload(code) { const p = new Promise(r => wc.once('did-finish-l
 async function hideLogin() { await js(`(function(){try{var l=document.getElementById('loginScreen');if(l)l.style.display='none'}catch(e){}return 1})()`); }
 function parse(s) { try { return JSON.parse(s); } catch (_) { return { throw: String(s).slice(0, 200) }; } }
 
+// أمر في نظام ERP عبر قناته الحقيقية (جلسة المستخدم في البرنامج ثم الأمر) —
+// uid: مستخدم البرنامج الذي يفتح الجلسة، أو null لشركة بلا مستخدمين
+const erpCall = (uid, method, args) => js(`(async function(){try{var PQ=window.proquote;var o=await PQ.erp.open({uid:${q(uid)},perm:'edit'});
+if(!o||!o.ok||!o.data||!o.data.sid)return JSON.stringify({ok:false,why:'open:'+(o&&o.error&&o.error.message||(o&&o.data&&o.data.message)||JSON.stringify(o))});
+var r=await PQ.erp.call(${q(method)},${q(args || {})});return JSON.stringify(r&&r.ok?{ok:true,data:r.data}:{ok:false,why:'call:'+JSON.stringify(r&&r.error)})}catch(e){return JSON.stringify({ok:false,why:'throw:'+e.message})}})()`);
+// أسماء فروع ERP كما تراها الخلفية الآن
+const erpBranches = async (uid) => { const r = parse(await erpCall(uid, 'branches.list')); return r.ok ? (r.data.rows || []).map(b => b.name) : ['ERR:' + r.why]; };
+// أسماء فروع ERP داخل ملف نسخة احتياطية (حقل ext المضغوط) — أو { throw } إن لم يُقرأ
+function bakErp(file) {
+  try {
+    const p = JSON.parse(fs.readFileSync(file, 'utf8')), e = p.ext && p.ext.erp;
+    if (!e || !e.snap) return { names: [] };
+    return { v: e.v, names: (require('../src/main/erp/db').unpack(e.snap).tables.branches || []).map(b => b.name) };
+  } catch (e2) { return { throw: String(e2 && e2.message) }; }
+}
+const PRE_ERP = (id) => 'c' + id + '.erp.db.pre-rollback-';
+
 // قراءة لقطة الذاكرة + بيانات الشركات كما تراها الواجهة
 const MEM = (marks) => `(function(){try{
 var out={cid:localStorage.getItem('pq5_cid')};
@@ -318,7 +335,7 @@ async function phase5(st) {
   const ib = parse(await js(`window.proquote.companies.inspect(${st.idB}).then(function(x){return JSON.stringify(x)})`));
   R('بيانات الشركة باء محفوظة في قاعدتها هي', ib.ok && ib.docName === N_B_DOC && ib.clients === 1, JSON.stringify(ib));
   // بطاقة الشركة النشطة تُنبّه إن بقي الاسم بالمستندات هو الاسم الافتراضي القديم (ثم يُعاد الاسم)
-  const dh = parse(await js(`(async function(){try{var s=ls(),keep=s.companyName;s.companyName='ProQuote';sv(K.s,s);go('company');await rCompL();await new Promise(function(r){setTimeout(r,300)});var hint='';var cs=document.querySelectorAll('#compList .sc');for(var i=0;i<cs.length;i++){var t=cs[i].innerText||'';if(t.indexOf('ما زال الاسم الافتراضي')>=0)hint=t}s=ls();s.companyName=keep;sv(K.s,s);go('company');return JSON.stringify({has:hint.indexOf('ما زال الاسم الافتراضي')>=0,name:hint.indexOf('ProQuote')>=0,keep:keep})}catch(e){return JSON.stringify({throw:e.message})}})()`));
+  const dh = parse(await js(`(async function(){try{var s=ls(),keep=s.companyName;s.companyName='ProQuote';sv(K.s,s);go('company');await rCompL();await new Promise(function(r){setTimeout(r,300)});var hint='';var cs=document.querySelectorAll('#compList .sc');for(var i=0;i<cs.length;i++){var t=cs[i].innerText||'';if(t.indexOf('ما زال الاسم الافتراضي')>=0)hint=t}s=ls();s.companyName=keep;sv(K.s,s);go('company');await window.__pqSyncNow(true);return JSON.stringify({has:hint.indexOf('ما زال الاسم الافتراضي')>=0,name:hint.indexOf('ProQuote')>=0,keep:keep})}catch(e){return JSON.stringify({throw:e.message})}})()`));
   R('بطاقة الشركة تُنبّه إن بقي الاسم بالمستندات هو الاسم الافتراضي القديم', dh.has === true && dh.name === true && dh.keep === N_A_DOC, JSON.stringify(dh));
   // بدء سريع 1: إعادة تشغيل مقصودة قبل 10 ثوانٍ من البدء (كما يفعل تبديل الشركة)
   st.phase = 6; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
@@ -357,12 +374,23 @@ async function phase7(st) {
   const stl = parse(await js(`(function(){try{return JSON.stringify({stale:localStorage.getItem('__stale__'),cid:localStorage.getItem('pq5_cid'),bootErr:localStorage.getItem('pq5_boot_err')})}catch(e){return JSON.stringify({throw:e.message})}})()`));
   R('أول تحميل بعد بدء جديد: الذاكرة تُبنى من قاعدة الشركة النشطة ولا يُعتمد ما على القرص (ذاكرة قديمة بوسم صحيح)', stl.stale === null && String(stl.cid) === String(st.idA) && stl.bootErr === null, JSON.stringify(stl));
   await hideLogin();
+  // بيانات ERP للشركة أ قبل أخذ النسخ (عبر قناة النظام نفسها)، ونسخة تلقائية حقيقية بعدها —
+  // هي أحدث نسخة، فيستعملها التراجع في المرحلة 8 فتُختبر استعادة ERP مع القاعدة
+  const eSeed = parse(await erpCall('a_u1', 'branches.save', { code: 'ERPA', name: 'فرع ألف ERP' }));
+  const auto = parse(await js(`window.proquote.backup.auto().then(function(r){return JSON.stringify(r)})`));
   // تجهيز سيناريو تراجع حقيقي: نسخة يدوية، ثم بيانات بعدها، ثم علم إقلاع كأنها المحاولة الثالثة
   const bk = path.join(DATA, 'a-backup.pqbak');
   try { fs.unlinkSync(bk); } catch (_) {}
   const b = parse(await js(`window.proquote.backup.create(${q(bk)}).then(function(r){return JSON.stringify(r)})`));
   R('نسخة احتياطية يدوية للشركة أ (لملف خارجي)', b.success === true && fs.existsSync(bk), JSON.stringify(b));
+  // +ERP: النسخة — اليدوية والتلقائية — تضم بيانات النظام مضغوطة في ملف واحد
+  const eBak = bakErp(bk), eAuto = auto && auto.path ? bakErp(auto.path) : { throw: 'لا نسخة تلقائية' };
+  R('نسخة الشركة الاحتياطية (اليدوية والتلقائية) تضم بيانات ERP داخل ملفها الواحد', eSeed.ok === true && eBak.v === 1 && eBak.names.indexOf('فرع ألف ERP') >= 0 && eAuto.v === 1 && eAuto.names.indexOf('فرع ألف ERP') >= 0,
+    JSON.stringify({ seed: eSeed.ok ? eSeed.data.name : eSeed.why, manual: eBak.names, auto: eAuto.names || eAuto.throw }));
   await js(`window.proquote.storage.setItem('__after_backup__','1')`);
+  // وفي ERP مثلها: فرع يُضاف بعد النسخ — يذهب بالتراجع ويبقى في لقطة ما قبل التراجع
+  const eAfter = parse(await erpCall('a_u1', 'branches.save', { code: 'ERPX', name: 'فرع بعد النسخة' }));
+  st.erpAfterOk = eAfter.ok === true;
   fs.writeFileSync(bootFlagPath(st.idA), '2');
   st.aBackup = bk; st.phase = 8; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
   W('إعادة تشغيل بلا خروج نظيف (محاكاة تعثر الإقلاع الثالث)');
@@ -380,6 +408,15 @@ async function phase8(st) {
   R('علم الاسترجاع المعلّق يُمسح بعد اكتمال التحميل', companies().isRestorePending() === false, '');
   await assertAIntact(st, 'بعد التراجع');
   await hideLogin();
+  // +ERP: بيانات النظام ترجع مع القاعدة إلى ما كان وقت النسخة، وما أُضيف بعدها محفوظ في لقطة ما قبل التراجع
+  const e8 = await erpBranches('a_u1');
+  R('التراجع التلقائي يعيد بيانات ERP مع قاعدة الشركة: ما كان وقت النسخة عاد وما أُضيف بعدها رُدّ',
+    st.erpAfterOk === true && e8.indexOf('الفرع الرئيسي') >= 0 && e8.indexOf('فرع ألف ERP') >= 0 && e8.indexOf('فرع بعد النسخة') < 0, JSON.stringify(e8));
+  const pre = fs.readdirSync(coDir()).filter(f => f.indexOf(PRE_ERP(st.idA)) === 0);
+  let preNames = null;
+  try { preNames = require('../src/main/erp/db').unpack(JSON.parse(fs.readFileSync(path.join(coDir(), pre[0]), 'utf8')).erp.snap).tables.branches.map(x => x.name); } catch (_) {}
+  R('قبل التراجع تُحفظ بيانات ERP كما كانت (فلا تُهدر مبيعات ما بعد النسخة)', pre.length === 1 && Array.isArray(preNames) && preNames.indexOf('فرع بعد النسخة') >= 0 && preNames.indexOf('فرع ألف ERP') >= 0,
+    JSON.stringify({ files: pre.length, names: preNames }));
   st.phase = 9; st.unhandled = (st.unhandled || 0) + UNHANDLED.length; writeState(st);
   await switchTo(st.idB, '8-to-b');
 }
@@ -391,6 +428,8 @@ async function phase9(st) {
   W('--- مرحلة 9: «' + N_B + '» — حذف الكل والاستعادة المحمية ---');
   const m0 = parse(await js(MEM(A_MARK)));
   R('بيانات الشركة باء سليمة بعد التبديل (اكتُتبت في المرة السابقة)', m0.docName === N_B_DOC && names(m0.clients).indexOf('عميل باء الأول') >= 0, JSON.stringify({ doc: m0.docName, clients: names(m0.clients) }));
+  // للشركة باء فرع من نظامها (عبر القناة نفسها): «حذف الكل» لا يمسه — قاعدة ERP مستقلة كما يذكر حوار الحذف
+  const eB = parse(await erpCall(null, 'branches.save', { code: 'ERPB', name: 'فرع باء ERP' }));
   // حذف الكل: من الذاكرة ومن القاعدة (يعيد تحميل الصفحة)
   await jsReload(`(function(){try{doRstAll();return 1}catch(e){return 'THROW:'+e.message}})()`);
   const m1 = parse(await js(MEM(A_MARK)));
@@ -398,6 +437,8 @@ async function phase9(st) {
   const dbN = await js(`window.proquote.storage.getItem('pq5_nt')`);
   R('«حذف الكل» يمسح الذاكرة', m1.clients.length === 0 && m1.docName === '', JSON.stringify({ clients: (m1.clients || []).length, doc: m1.docName }));
   R('«حذف الكل» يمسح قاعدة الشركة فعلاً — فلا تعود البيانات المحذوفة بعد التبديل', dbC === null && dbN === null, 'pq5_c=' + dbC + ' pq5_nt=' + dbN);
+  const eKeep = await erpBranches(null);
+  R('«حذف الكل» لا يمس بيانات ERP (قاعدة مستقلة — كما يذكر حوار الحذف)', eB.ok === true && eKeep.indexOf('فرع باء ERP') >= 0, JSON.stringify(eKeep));
   // نسخة شركة أخرى: تُرفض حتى كتابة اسم الشركة الحالية
   const fr = parse(await js(`(async function(){try{pqForeignRestoreConfirm({backupCompany:'شركة ألف',currentCompany:document.getElementById('sbCompany').textContent});await new Promise(function(r){setTimeout(r,250)});
 var out={shown:document.getElementById('mPqPrompt').classList.contains('show'),hint:document.getElementById('pqPromptHint').textContent};
@@ -412,6 +453,10 @@ out.c=localStorage.getItem('pq5_c');out.toast=(document.getElementById('TC')||{}
   await jsReload(`(async function(){try{pqFinishRestore(${Number(ok.keyCount) || 0});return 1}catch(e){return 'THROW:'+e.message}})()`);
   const m2 = parse(await js(MEM([])));
   R('بعد الاستعادة تُملأ الذاكرة من القاعدة المستعادة (لا بمسح يدوي)', m2.docName === N_A_DOC && m2.clients.length === 2 && m2.bootErr === null, JSON.stringify({ doc: m2.docName, clients: (m2.clients || []).length, bootErr: m2.bootErr }));
+  // +ERP: النسخة المستعادة تحمل بيانات نظام الشركة أ — فتحل محل بيانات النظام في الشركة الحالية مع بياناتها العامة
+  // (ومستخدمو الشركة أ وأدوارهم في النظام عادوا معها: الجلسة تُفتح بمديرهم المستعاد)
+  const e9 = await erpBranches('a_u1');
+  R('استعادة نسخة بتأكيد صريح تعيد بيانات ERP مع بيانات الشركة: فرع النسخة يعود وفرع الشركة الحالية يذهب', e9.indexOf('فرع ألف ERP') >= 0 && e9.indexOf('فرع باء ERP') < 0, JSON.stringify(e9));
   R('لا أخطاء غير معالجة في كل الإطلاقات التسع', (st.unhandled || 0) + UNHANDLED.length === 0, 'عددها: ' + ((st.unhandled || 0) + UNHANDLED.length));
   const f = summary('COMPANY');
   try { fs.rmSync(STATE, { force: true }); } catch (_) {}

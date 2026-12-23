@@ -1,0 +1,29 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>شاشة المطبخ — ProQuote</title>
+<link rel="stylesheet" href="erp.css">
+<style>
+  /* نفس قواعد شاشة المطبخ في erp.css (جذر هذه الصفحة يحمل اسم حاوية القسم) بألوان داكنة تليق بمطبخ:
+     متغيرات الثيم هنا خاصة بهذه النافذة وحدها */
+  html,body{height:100%;margin:0;background:#0b0f14;overflow:hidden}
+  #p-erp.kds-page{--bg0:#0b0f14;--bg1:#141a22;--bg2:#1b232d;--bg3:#232d38;--t1:#e8eef4;--t2:#a9b6c2;--t3:#6f7d8b;--brd:#2a3440;--acc:#18c29a;--acc2:rgba(24,194,154,.14);--acc3:rgba(24,194,154,.35);--red:#ff4d6a;--red2:rgba(255,77,106,.16);--yel:#ffb347;--yel2:rgba(255,179,71,.16);--blu:#4da6ff;--blu2:rgba(77,166,255,.16);
+    height:100%;padding:0;color:#e8eef4;font-family:'Tajawal','Segoe UI',Tahoma,sans-serif;font-size:14px}
+  [v-cloak]{display:none}
+</style>
+</head>
+<body>
+<div id="p-erp" class="kds-page" v-cloak></div>
+<script src="vendor/vue.global.prod.js"></script>
+<script>
+  // أصغر ما تحتاجه ملفات الشاشة من نواة واجهة النظام (window.PQERP): اللغة والترجمة فقط.
+  // هذه النافذة لا تصل إلى قاعدة البيانات ولا إلى جلسة القسم: حالتها وأفعالها عبر جسرها window.pqKds
+  window.PQERP = { S: { lang: 'ar' }, dic: {}, ui: {}, t: function (s) { return (this.S.lang === 'en' && this.dic[s]) || s; } };
+</script>
+<script src="i18n-en.js"></script>
+<script src="200-kds.js"></script>
+<script src="210-kds.js"></script>
+</body>
+</html>

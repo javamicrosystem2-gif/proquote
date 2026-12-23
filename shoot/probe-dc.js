@@ -66,19 +66,26 @@ async function run() {
     R('اختيار ملفين معاً يظهرا بالقائمة وحقل الإدخال سليم بعد الاختيار (الإصلاح)', r1.okList === true && r1.inpAlive === true, t);
 
     t = await js(`(function(){cfDcUpload();return true})()`);
-    await sleep(1200);
-    t = await js(`(function(){var folder=JSON.parse(localStorage.getItem('pq5_dc'))[0];return JSON.stringify({n:(folder.files||[]).length,titles:(folder.files||[]).map(function(x){return x.title})})})()`);
+    await sleep(1500);
+    t = await js(`(async function(){var folder=JSON.parse(localStorage.getItem('pq5_dc'))[0];var fl=folder.files||[];
+      // كل ملف في سجل مستقل بقاعدة الشركة (بلا بيانات في ذاكرة الصفحة) وبياناته تُقرأ سليمة
+      var ds=await Promise.all(fl.map(_dcData));
+      return JSON.stringify({n:fl.length,titles:fl.map(function(x){return x.title}),blobs:fl.every(function(x){return x.blob===x.id&&!x.data}),dataOk:ds.every(function(d){return d&&d.indexOf('data:image/png;base64,')===0}),inMem:fl.some(function(x){return localStorage.getItem('pq5_f:'+x.id)!==null})})})()`);
     const r2 = JSON.parse(t || '{}');
     R('حفظ المستندين داخل المجلد «1»', r2.n === 2 && r2.titles.indexOf('a.png') >= 0, t);
+    R('بيانات الملفين في سجلات مستقلة (لا شيء منها بذاكرة الصفحة) وتُقرأ سليمة — سبق امتلأت الذاكرة بالمسح', r2.blobs === true && r2.dataOk === true && r2.inMem === false, t.slice(0, 160));
 
-    // 2) تحميل الكل = دمج في PDF واحد (2 صورة + PDF حقيقي)
-    t = await js(`(function(){
+    // 2) تحميل الكل = دمج في PDF واحد (2 صورة + PDF حقيقي) — ببيات كل ملف من سجله
+    t = await js(`(async function(){
       var folder=JSON.parse(localStorage.getItem('pq5_dc'))[0];
       folder.files.push({id:'f3',title:'c',name:'c.pdf',type:'application/pdf',data:'data:application/pdf;base64,${PDFB64}'});
       localStorage.setItem('pq5_dc',JSON.stringify([folder]));
-      return window.proquote.documents.mergeAll({files:folder.files,name:folder.name}).then(function(r){return JSON.stringify(r)})})()`);
+      var files=await _dcDataMany(folder.files);
+      var allData=files.every(function(x){return !!x.data});
+      var r=await window.proquote.documents.mergeAll({files:files.map(function(x){return {title:x.title,name:x.name,type:x.type,data:x.data}}),name:folder.name});
+      r.allData=allData;return JSON.stringify(r)})()`);
     const r3 = JSON.parse(t || '{}');
-    R('«تحميل الكل»: دمج 3 مستندات (2 صورة + PDF) في PDF واحد', r3.ok === true && r3.pages >= 3, t.slice(0, 120));
+    R('«تحميل الكل»: دمج 3 مستندات (2 صورة + PDF) في PDF واحد', r3.ok === true && r3.pages >= 3 && r3.allData === true, t.slice(0, 120));
     t = await js(`(function(){var r=window.__lastMerge||(window.__lastMerge={});return 'done'})()`);
     // تحقق صلاحية PDF من البيانات الخام عبر فحص السلسلة
     const b64len = (r3.b64 || '').length;

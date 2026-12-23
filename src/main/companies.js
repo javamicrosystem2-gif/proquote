@@ -243,10 +243,12 @@ function remove(id) {
   if (total <= 1) return { ok: false, error: 'لا يمكن حذف الشركة الوحيدة' };
   try {
     reg.prepare('DELETE FROM companies WHERE id = ?').run(id);
-    // كل ما يخص الشركة: القاعدة وملفاتها المرافقة ونسخ ما قبل التراجع وعلم إقلاعها ومجلد النسخ
-    const base = 'c' + id + '.db';
+    // الوحدات الاختيارية (نظام ERP): تغلق قواعدها أولاً كي يمكن حذف ملفاتها على ويندوز
+    try { require('./extensions').notifyCompanyRemoved(id); } catch (_) {}
+    // كل ما يخص الشركة: القاعدة وملفاتها المرافقة ونسخ ما قبل التراجع وعلم إقلاعها ومجلد النسخ — وقاعدة ERP الخاصة بها
+    const base = 'c' + id + '.db', erp = 'c' + id + '.erp.db';
     for (const f of fs.readdirSync(companiesDir())) {
-      if (f === base || f.indexOf(base + '.') === 0 || f === '_boot-c' + id + '.flag') {
+      if (f === base || f.indexOf(base + '.') === 0 || f.indexOf(erp) === 0 || f === '_boot-c' + id + '.flag') {
         try { fs.unlinkSync(path.join(companiesDir(), f)); } catch (_) {}
       }
     }

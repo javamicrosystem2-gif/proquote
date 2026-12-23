@@ -161,3 +161,5 @@ window.registerLang && window.registerLang('fr', {
   misc: { optional: "optionnel", none: "—", or: "ou", fillDots: ".................................", signatureLine: "..........................................." }
 });
 ;(function(){var m=window.__I18N_MESSAGES['fr'];if(!m)return;m.nav=m.nav||{};m.page=m.page||{};m.nav.adm='Administration';m.nav.rcpt='Reçus';m.nav.emp='Employés';m.nav.ei='Facture électronique';m.nav.sub='Abonnements';m.page.adm={title:'Administration',sub:'Utilisateurs et rôles'};m.page.rcpt={title:'Reçus de caisse',sub:'Bordereaux de caisse'};m.page.emp={title:'Employés',sub:'Registre des employés'};m.page.ei={title:'Facture électronique',sub:'Factures fiscales — ETA Égypte'};m.page.sub={title:'Abonnements',sub:'Forfaits mensuels et annuels'};window.registerLang&&window.registerLang('fr',m)})();
+// قسم ERP — زر الشريط الجانبي
+(function(){var m=window.__I18N_MESSAGES&&window.__I18N_MESSAGES['fr'];if(!m)return;Object.assign(m.nav||(m.nav={}),{"erp":"ERP"});window.registerLang&&window.registerLang('fr',m)})();

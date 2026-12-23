@@ -57,6 +57,12 @@ if (PROBE_WAREHOUSE_MODE) {
   try { require('../../shoot/probe-warehouse').isolate(); } catch (e) { console.error('[probe-warehouse] isolation failed:', e.message); }
 }
 
+// وضع فحص نظام ERP (--probe-erp): قاعدة مستقلة وخدمات وكاشير وعزل على مجلد معزول
+const PROBE_ERP_MODE = process.argv.includes('--probe-erp');
+if (PROBE_ERP_MODE) {
+  try { require('../../shoot/probe-erp').isolate(); } catch (e) { console.error('[probe-erp] isolation failed:', e.message); }
+}
+
 // وضع الفحص العملي للفاتورة الإلكترونية (--probe-einvoice): منظومة وهمية محلية
 const PROBE_EINVOICE_MODE = process.argv.includes('--probe-einvoice');
 if (PROBE_EINVOICE_MODE) {
@@ -164,6 +170,8 @@ const bootstore = require('./bootstore');
 // قبل إنشاء أي نافذة: الـ preload يستدعي storage:boot بشكل متزامن عند تحميل الصفحة
 // ليملأ ذاكرة الواجهة من قاعدة الشركة النشطة قبل أي كود من صفحة البرنامج
 bootstore.registerIpc();
+// بيانات ملفات المستندات (سجل مستقل لكل ملف خارج ذاكرة الصفحة) — ترحيل الملفات القديمة يتم قبل كل تحميل كامل للواجهة
+try { require('./docblobs').registerIpc(); } catch (e) { console.error('[startup] docblobs:', e.message); }
 
 // آخر تراجع تلقائي حدث في هذا الإقلاع (يُخبر به المستخدم مرة واحدة بعد تحميل الواجهة)
 let _rollbackNotice = null;
@@ -355,6 +363,10 @@ function createMainWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // شاشة المطبخ نافذة تابعة لهذه النافذة (بجلسة من فتحها): تُغلق معها. لولا ذلك لم يقع «إغلاق كل
+    // النوافذ» بعد «الحفظ والخروج» وبقي البرنامج عاملاً بها — ظاهرة على الشاشة الثانية، أو خلف
+    // الكواليس ممسكاً بالقفل فلا يستجيب التشغيل التالي. قاعدة ERP تُغلق هنا كذلك فتُحرَّر ملفاتها
+    try { require('./erp').shutdown(); } catch (_) {}
   });
 }
 
@@ -499,6 +511,12 @@ app.whenReady().then(async () => {
     return;
   }
 
+  // فحص نظام ERP: قاعدة وخدمات وصلاحيات ونسخ احتياطي، ثم الواجهة — ثم خروج
+  if (PROBE_ERP_MODE) {
+    require('../../shoot/probe-erp').run();
+    return;
+  }
+
   // فحص الفاتورة الإلكترونية: منظومة وهمية + سيناريوهات كاملة ثم خروج
   if (PROBE_EINVOICE_MODE) {
     require('../../shoot/probe-einvoice').run();
@@ -537,6 +555,8 @@ app.whenReady().then(async () => {
   setInterval(() => { updater.checkForUpdates().catch(() => {}); }, 60 * 60 * 1000); // كل ساعة — كان 6 ساعات
   bootStep('استيراد المنتجات والعملاء', () => productImport.registerIpc());
   bootStep('ملفات', () => filestore.init());
+  // نظام ERP: تسجيل قناته فقط — لا يُفتح قاعدته ولا يُحمَّل شيء من خدماته حتى يفتح المستخدم قسمه
+  bootStep('نظام ERP', () => require('./erp').register());
   bootStep('ترحيلات البيانات', () => {
     const _dm = dataMigrations.init();
     console.log('[startup] data migrations:', JSON.stringify(_dm.health));
@@ -589,6 +609,7 @@ function backupSweep() {
 // حفظ قبل الإغلاق — والخروج الطبيعي ليس تعثر إقلاع
 app.on('before-quit', () => {
   try { dataMigrations.clearBootFlag(); } catch (_) {}
+  try { require('./erp').shutdown(); } catch (_) {}
   try { db.forceFlush(); } catch {}
 });
 
@@ -609,6 +630,8 @@ ipcMain.handle('app:relaunch', () => {
   try { db.forceFlush(); } catch (_) {}
   // إعادة تشغيل مقصودة ليست تعثر إقلاع: حارس التراجع لا يحتسبها
   try { dataMigrations.clearBootFlag(); } catch (_) {}
+  // إغلاق قواعد ERP قبل الخروج فتُحرَّر ملفاتها للنسخة الجديدة
+  try { require('./erp').shutdown(); } catch (_) {}
   // تحرير القفل أولاً: النسخة الجديدة تبدأ قبل أن ينتهي خروج هذه، فلا تجده ممسوكاً
   try { app.releaseSingleInstanceLock(); } catch (_) {}
   app.relaunch();
@@ -765,6 +788,10 @@ ipcMain.handle('license:getTier', () => license.getTier());
 ipcMain.handle('license:features', () => license.getAvailableFeatures());
 ipcMain.handle('license:sections', () => license.getAllowedSections());
 ipcMain.handle('license:sectionAllowed', (_evt, sec) => license.sectionAllowed(sec));
+
+// ===== حد محاولات تسجيل الدخول: خمس محاولات فاشلة خلال عشر دقائق لكل اسم مستخدم توقف دخوله خمس دقائق =====
+// الحالة في الخلفية وعلى الجهاز وحده (لا في قاعدة الشركة ولا نسخها) — ويصلها اسم المستخدم لا الرمز
+ipcMain.handle('auth:throttle', (_evt, action, name) => require('./login-throttle').call(action, name));
 
 // ===== ذاكرة الطابعات: طباعة صامتة على طابعة محددة لكل قسم =====
 // سرد طابعات النظام (نافذة مخفية مؤقتة)
