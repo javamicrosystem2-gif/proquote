@@ -148,14 +148,21 @@ async function run(ctx) {
       await js('go("erp"); true');
       await A(await ready(), 'لم يجهز القسم: ' + errors.slice(0, 4).join(' | ').slice(0, 700));
       const o = JSON.parse(await js('JSON.stringify({ n: document.querySelectorAll("script[src^=\\"erp\\"],link[href^=\\"erp\\"]").length, pqe: document.querySelectorAll("script[src^=\\"erp/\\"]").length, css: document.querySelectorAll("link[href^=\\"erp/\\"]").length, vue: typeof window.Vue, on: document.getElementById("p-erp").classList.contains("on"), tabs: document.querySelectorAll("#p-erp .pqe-tabs .pqe-tab").length, kpis: document.querySelectorAll("#p-erp .pqe-kpi").length, role: window.PQERP.S.session.role, list: Array.prototype.map.call(document.querySelectorAll("script[src^=\\"erp/\\"]"), function (e) { return e.getAttribute("src"); }).join(" "), side: (function () { var it = Array.prototype.filter.call(document.querySelectorAll(".sb-it"), function (e) { return (e.getAttribute("onclick") || "").indexOf("erp") >= 0; })[0]; return it ? it.className : "none"; })() })'));
-      await A(o.pqe === 20 && o.css === 1 && o.on && o.tabs === 11 && o.kpis >= 8 && o.role === 'owner' && /(^| )on( |$)/.test(o.side), J(o));
+      await A(o.pqe === 21 && o.css === 1 && o.on && o.tabs === 11 && o.kpis >= 8 && o.role === 'owner' && /(^| )on( |$)/.test(o.side), J(o));
       // كل قواعد تنسيق القسم محصورة بـ #p-erp — لا تسرب إلى صفحات البرنامج
       const leak = await js('(function () { var out = []; var walk = function (r) { var rules; try { rules = r.cssRules; } catch (e) { return; } for (var i = 0; i < rules.length; i++) { var rule = rules[i]; if (rule.cssRules) walk(rule); else if (rule.selectorText && rule.selectorText.indexOf("#p-erp") < 0) out.push(rule.selectorText); } }; for (var i = 0; i < document.styleSheets.length; i++) { try { if ((document.styleSheets[i].href || "").indexOf("/erp/erp.css") >= 0) walk(document.styleSheets[i]); } catch (e) {} } return JSON.stringify(out); })()');
       await A(JSON.parse(leak).length === 0, 'قواعد خارج نطاق القسم: ' + leak.slice(0, 200));
       const font = await js('getComputedStyle(document.body).fontFamily');
       await A(/Tajawal/.test(font), 'host font changed: ' + font);
-      return '20 سكربتاً وملف تنسيق واحد';
+      return '21 سكربتاً وملف تنسيق واحد';
     });
+
+    // وضع تطوير سريع (PQ_PROBE_FAST=catalog، من --probe-erp): أدوات شاشة الأصناف وحدها — لا يدخل في الفحص الشامل
+    if (process.env.PQ_PROBE_FAST === 'catalog') {
+      await js('Promise.all([PQERP.call("catalog.save", { name: "مياه معدنية 500مل", sku: "W-500", barcode: "6221001", business_type: "supermarket", unit: "قطعة", price: 10 }), PQERP.call("catalog.save", { name: "باركود مولّد 1", barcode: "2770000000017", business_type: "supermarket", price: 1 })].map(function (p) { return p.then(function () { return 1; }, function () { return 0; }); })).then(function () { return true; })');
+      await require('./probe-erp-ui-catalog').run({ T, A, js, J, set, click, waitFor, modal, noModal, count, sleep, q1 });
+      return;
+    }
 
     await T('الواجهة: كل شاشة تُرسم ببياناتها وبلا خطأ (11 شاشة)', async () => {
       for (const t of TABS_ALL) {
@@ -178,7 +185,7 @@ async function run(ctx) {
       await A(await js('document.getElementById("p-quotes").classList.contains("on") && !document.getElementById("p-erp").classList.contains("on")'), 'quotes');
       await js('go("erp"); true'); await sleep(400);
       const o = JSON.parse(await js('JSON.stringify({ on: document.getElementById("p-erp").classList.contains("on"), n: document.querySelectorAll("script[src^=\\"erp/\\"]").length, tabs: document.querySelectorAll("#p-erp .pqe-tabs .pqe-tab").length })'));
-      await A(o.on && o.n === 20 && o.tabs === 11, J(o));
+      await A(o.on && o.n === 21 && o.tabs === 11, J(o));
       return 'القسم كما تُرك دون إعادة تحميل';
     });
 
@@ -290,6 +297,9 @@ async function run(ctx) {
       await set('__pt.q("#p-erp .pqe-bar input.qi")', '');
       return '';
     });
+    // أدوات شاشة الأصناف الجديدة: صورة في القائمة، توليد كود/باركود، ماسح الباركود (shoot/probe-erp-ui-catalog.js)
+    try { await require('./probe-erp-ui-catalog').run({ T, A, js, J, set, click, waitFor, modal, noModal, count, sleep, q1 }); }
+    catch (e) { await T('أدوات شاشة الأصناف بلا استثناء', async () => { throw e; }); }
 
     // ---------- المشتريات ----------
     await T('المشتريات: فاتورة شراء من الواجهة تستقبل المخزون وتُعرض، والإلغاء يتطلب تسبيباً ويعكس المخزون', async () => {
@@ -1514,7 +1524,7 @@ async function run(ctx) {
       await js('go("erp"); erpRetry(); true');
       await A(await ready(), 'retry failed: ' + errors.slice(0, 3).join(' | ').slice(0, 500));
       const o2 = JSON.parse(await js('JSON.stringify({ tabs: __pt.tabs().length, n: document.querySelectorAll("script[src^=\\"erp/\\"]").length, on: document.getElementById("p-erp").classList.contains("on") })'));
-      await A(o2.tabs === CAS_TABS.length && o2.n === 20 && o2.on, J(o2) + ' ⟪' + await js('Array.prototype.map.call(document.querySelectorAll("script[src^=\\"erp/\\"]"), function (e) { return e.getAttribute("src"); }).join(" ")') + '⟫');
+      await A(o2.tabs === CAS_TABS.length && o2.n === 21 && o2.on, J(o2) + ' ⟪' + await js('Array.prototype.map.call(document.querySelectorAll("script[src^=\\"erp/\\"]"), function (e) { return e.getAttribute("src"); }).join(" ")') + '⟫');
       return 'أُعيد التحميل وبقي القسم بكاشيره';
     });
 

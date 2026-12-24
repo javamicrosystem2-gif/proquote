@@ -7,11 +7,19 @@
 (function () {
   const E = window.PQERP;
   E.screens = E.screens || {};
+  // تصنيفات قواعد بيانات المنتجات المفتوحة (Open Facts) بأسمائها العربية الشائعة: عند مسح منتج جديد
+  // يُختار منها التصنيف الموجود فعلاً في القسم بالاسم نفسه، وإلا يُترك التصنيف فارغاً
+  const OFF_CATS = { 'beverages': 'مشروبات', 'waters': 'مياه', 'sodas': 'مشروبات غازية', 'juices': 'عصائر', 'dairies': 'ألبان وأجبان', 'milks': 'ألبان', 'cheeses': 'أجبان', 'yogurts': 'زبادي',
+    'biscuits': 'بسكويت', 'cookies': 'بسكويت', 'chocolates': 'شوكولاتة', 'candies': 'حلويات', 'sweets': 'حلويات', 'snacks': 'وجبات خفيفة', 'chips': 'شيبسي', 'breads': 'خبز', 'bakery': 'مخبوزات',
+    'meats': 'لحوم', 'fishes': 'أسماك', 'fruits': 'فواكه', 'vegetables': 'خضروات', 'coffees': 'قهوة', 'teas': 'شاي', 'spices': 'توابل', 'oils': 'زيوت', 'rices': 'أرز', 'pastas': 'مكرونة', 'sauces': 'صلصات',
+    'ice-creams': 'آيس كريم', 'cleaning-products': 'منظفات', 'cosmetics': 'مستحضرات تجميل', 'hygiene': 'عناية شخصية', 'baby-foods': 'أغذية أطفال', 'frozen-foods': 'أغذية مجمدة', 'cereals': 'حبوب' };
   const blank = () => ({ id: null, name: '', sku: '', barcode: '', category_id: '', business_type: E.S.profId, unit: 'قطعة', cost: 0, price: 0, tax_rate: '', min_stock: 0,
     track_stock: 1, use_batches: '', active: 1, image: '', attrs: {}, barcodes: [], units: [], kind: 'sold', einvoice_code: '' });
+  // قارئ كاميرا الماسح الجاري — خارج بيانات Vue: كائن المكتبة لا يُجعل تفاعلياً (فكانت مقارنته بنفسه تخطئ فيُطفئ الكاميرا فور تشغيلها)
+  let camReader = null;
   E.screens.catalog = {
     data: () => ({ q: '', cat: '', act: 0, page: 1, limit: 40, res: { rows: [], total: 0 }, cats: [], m: null, cm: null, newCat: '', editCat: null,
-      imp: null, vm: null, bc: '', um: { name: '', factor: '', price: '' }, stations: [], mv: null }),
+      imp: null, vm: null, bc: '', um: { name: '', factor: '', price: '' }, stations: [], mv: null, gen: null, scan: null, _genSeq: 0 }),
     computed: {
       ro() { return E.S.session.readOnly || !E.can().catalog; },
       defs() { return this.m ? ((E.prof(this.m.business_type) || {}).fields || {}).product || [] : []; },
@@ -23,6 +31,7 @@
     },
     watch: { q() { this.page = 1; this.list(); }, cat() { this.page = 1; this.list(); }, act() { this.page = 1; this.list(); }, 'E.S.branchId': 'list' },
     mounted() { this.list(); this.loadCats(); this.loadStations(); },
+    beforeUnmount() { this.camStop(); },
     methods: {
       t(s) { return E.t(s); },
       async list() { this.res = (await E.run(() => E.call('catalog.list', { q: this.q, category_id: this.cat, active_only: this.act, branch_id: E.S.branchId, business_type: E.S.profId, page: this.page, limit: this.limit }))) || { rows: [], total: 0 }; },
@@ -38,7 +47,7 @@
       // نوع الصنف يضبط تتبع المخزون: «يُحضَّر» تُخصم مكونات وصفته لا هو، و«مكوّن» يُتابع مخزونه
       setKind() { const m = this.m; if (m.kind === 'made') m.track_stock = 0; else if (m.kind === 'ingredient') m.track_stock = 1; },
       addUnit() { const u = this.um; if (!u.name || !(Number(u.factor) > 0) || u.name === this.m.unit) return E.toast('أدخل اسم الوحدة ومعامل تحويل أكبر من صفر', 'er'); if (this.m.units.some(x => x.name === u.name)) return E.toast('الوحدة مكررة', 'er'); this.m.units.push({ name: u.name, factor: Number(u.factor), price: u.price === '' ? '' : Number(u.price) }); this.um = { name: '', factor: '', price: '' }; },
-      addBarcode() { const c = this.bc.trim(); if (!c) return; if (c === this.m.barcode || this.m.barcodes.indexOf(c) >= 0) return E.toast('الباركود مكرر', 'er'); this.m.barcodes.push(c); this.bc = ''; },
+      addBarcode() { const c = this.bc.trim(); if (!c) return; if (c === this.m.barcode || this.m.barcodes.indexOf(c) >= 0) return E.toast(this.t('الباركود مكرر'), 'er'); this.m.barcodes.push(c); this.bc = ''; },
       async onImg(e) { const f = e.target.files[0]; if (f) this.m.image = (await E.readImage(f)) || this.m.image; e.target.value = ''; },
       async save() {
         const m = this.m;
@@ -76,7 +85,7 @@
       },
       // ملصق باركود 40×30 مم باسم الصنف وسعره
       async label(p) {
-        if (!p.barcode) return E.toast('لا باركود لهذا الصنف', 'er');
+        if (!p.barcode) return E.toast(this.t('لا باركود لهذا الصنف'), 'er');
         const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-9999px;top:0'; host.innerHTML = '<svg></svg>'; document.body.appendChild(host);
         let svg = '';
         try { JsBarcode(host.querySelector('svg'), p.barcode, { format: 'CODE128', height: 46, width: 1.4, displayValue: true, fontSize: 10, margin: 0 }); svg = host.querySelector('svg').outerHTML; } catch (e) { svg = ''; }
@@ -90,6 +99,145 @@
         const r = await E.run(() => E.call('catalog.variants', v));
         if (r) { E.toast('أُنشئت ' + r.made + ' نسخة'); this.vm = null; await this.loadCats(); this.list(); }
       },
+      // ---------- توليد كود أو باركود تلقائي غير مكرر (أدوات نموذج الصنف) ----------
+      // الكود: بادئة يختارها المستخدم + رقم متتابع بعد آخر كود قائم، والباركود: EAN-13 داخلي بعد آخر
+      // رقم قائم — والقفز على كل كود مستخدم (ولو لصنف محذوف) في الخلفية (catalog.nextCode / nextBarcode)
+      _genPref() { try { return JSON.parse(localStorage.getItem('pqerp:gen') || '{}') || {}; } catch (e) { return {}; } },
+      openGen(kind) {
+        const p = this._genPref(), sku = kind === 'sku';
+        this.gen = { kind: kind, prefix: sku ? (p.prefix || '') : '', width: sku ? (p.width || 5) : 5, bc: sku ? '00' : (p.bc || '00'), value: '', busy: false };
+        this.genPreview();
+      },
+      // يقترح الكود التالي كلما تغيّرت البادئة أو العرض، والطلب الأحدث وحده يُعتمد
+      async genPreview() {
+        const g = this.gen; if (!g) return;
+        const seq = ++this._genSeq, sku = g.kind === 'sku';
+        g.busy = true;
+        const r = await E.run(() => E.call(sku ? 'catalog.nextCode' : 'catalog.nextBarcode', sku ? { prefix: g.prefix, width: g.width } : { prefix: g.bc }));
+        if (this.gen !== g || seq !== this._genSeq) return;
+        g.busy = false; g.value = r ? r.code : '';
+        await this.$nextTick();
+        const svg = this.$refs.genSvg;
+        if (svg && g.value) { try { JsBarcode(svg, g.value, { format: 'EAN13', width: 2, height: 56, displayValue: true, fontSize: 13, margin: 4 }); } catch (e) {} }
+      },
+      genUse() {
+        const g = this.gen; if (!g || !g.value) return;
+        if (g.kind === 'sku') this.m.sku = g.value; else this.m.barcode = g.value;
+        // تُذكر بادئة الكود وعرضه، أو بادئة الباركود — كلٌّ على حدة، فلا يمحو استخدام أحدهما ذاكرة الآخر
+        const p = this._genPref();
+        if (g.kind === 'sku') { p.prefix = g.prefix; p.width = g.width; } else p.bc = g.bc;
+        try { localStorage.setItem('pqerp:gen', JSON.stringify(p)); } catch (e) {}
+        this.gen = null;
+      },
+
+      // ---------- ماسح الباركود: بمسدس الباركود أو بالكتابة، ومن صورة، وبالكاميرا ----------
+      // الموجود في القاعدة يُفتح للتعديل فلا يُضاف مكرراً. وغير الموجود تُجلب بياناته الأساسية من
+      // قواعد بيانات المنتجات المفتوحة (إن سمح المستخدم — يُرسل رقم الباركود وحده) ليُفتح نموذج
+      // الإضافة معبأداً بها، وإلا يُفتح بالباركود وحده. الكاميرا تُستخدم إن وُجد جهازها فقط
+      _scanPref() { try { return JSON.parse(localStorage.getItem('pqerp:scan') || '{}') || {}; } catch (e) { return {}; } },
+      openScan() {
+        const p = this._scanPref();
+        this.scan = { code: '', busy: false, hit: null, other: '', info: null, online: p.online !== false, cam: false, camAvail: null, msg: '' };
+        this.camStop();
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) navigator.mediaDevices.enumerateDevices().then((d) => { if (this.scan) this.scan.camAvail = d.some(x => x.kind === 'videoinput'); }, () => { if (this.scan) this.scan.camAvail = false; });
+        else if (this.scan) this.scan.camAvail = false;
+        this.$nextTick(() => { const el = this.$refs.scanIn; if (el) el.focus(); });
+      },
+      scanSave() { const s = this.scan; if (!s) return; try { localStorage.setItem('pqerp:scan', JSON.stringify({ online: !!s.online })); } catch (e) {} },
+      async onScan(code) {
+        const s = this.scan; if (!s || s.busy) return;
+        code = String(code || '').trim(); if (!code) return;
+        s.code = code; s.busy = true; s.hit = null; s.other = ''; s.info = null; s.msg = '';
+        try {
+          const r = await E.run(() => E.call('catalog.lookup', { code: code, business_type: E.S.profId, branch_id: E.S.branchId }));
+          if (this.scan !== s) return;
+          if (r && r.found) { s.hit = r; return; }
+          if (r && r.otherSection) { s.other = r.otherSection; return; }
+          if (!s.online) { s.msg = 'غير موجود لديك — أكمل بيانات الصنف'; return; }
+          s.msg = 'غير موجود لديك — أبحث في قواعد بيانات المنتجات…';
+          const info = await E.run(() => E.call('catalog.scanInfo', { code: code }));
+          if (this.scan !== s) return;
+          if (info && info.found) s.info = info;
+          else s.msg = (info && info.reason === 'not-barcode') ? 'غير موجود لديك، وهذا ليس باركود منتج يُبحث عنه خارجياً — أكمل بيانات الصنف' : 'غير موجود لديك ولا في قواعد بيانات المنتجات — أكمل بيانات الصنف';
+        } finally { if (this.scan === s) s.busy = false; }
+      },
+      // نموذج إضافة صنف جديد بالباركود الممسوح وبياناته إن وُجدت (والتصنيف إن طابق أحد تصنيفات القسم)
+      scanAdd() {
+        const s = this.scan; if (!s || this.ro) return;
+        const f = s.info || {}, m = Object.assign(blank(), { barcode: s.code.trim(), name: f.name || '', image: f.image || '' });
+        for (const tg of (f.categories || [])) { const nm = OFF_CATS[String(tg).replace(/^en:/, '')]; if (!nm) continue; const c = this.cats.find(x => String(x.name).trim() === nm); if (c) { m.category_id = c.id; break; } }
+        this.scan = null; this.camStop(); this.m = m;
+      },
+      scanEdit() { const s = this.scan; if (!s || !s.hit) return; this.scan = null; this.camStop(); this.edit({ id: s.hit.id }); },
+      scanClose() { this.scan = null; this.camStop(); },
+      zx() { return window.ZXing || null; },
+      // صيغ البيع بالتجزئة وحدها (EAN/UPC ورموز الكود الداخلي): قراءة الكاميرا تتكرر كل نصف ثانية، ومحاولة
+      // كل الصيغ (مصفوفات البيانات وغيرها) أو «اقرأ أصعب» تجعل كل محاولة بلا رمز تستغرق ثانيتين فتتجمد الواجهة
+      zxHints() { const Z = this.zx(), F = Z.BarcodeFormat, h = new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.CODABAR]); return h; },
+      async scanFromImg(e) {
+        const f = e.target.files && e.target.files[0]; e.target.value = '';
+        if (!f || !this.zx()) return;
+        const s = this.scan; if (!s) return;
+        s.busy = true;
+        try {
+          const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(''); r.readAsDataURL(f); });
+          const code = url ? await this.decodeImg(url) : '';
+          if (this.scan !== s) return;
+          s.busy = false;
+          if (code) this.onScan(code); else E.toast(this.t('لم أقرأ باركوداً في الصورة — قرّب من الباركود وجرّب صورة أوضح'), 'er');
+        } finally { if (this.scan === s) s.busy = false; }
+      },
+      // قراءة باركود من صورة: الصورة كلها مصغّرة، فإن لم يُقرأ فوسطها بدقة أعلى (صور الهاتف)
+      decodeImg(url) {
+        return new Promise((ok) => {
+          try {
+            const im = new Image();
+            im.onload = async () => {
+              try {
+                const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+                for (const c of [[0, 0, w, h], [w * 0.2, h * 0.2, w * 0.6, h * 0.6]]) {
+                  const s = Math.min(1, 1600 / Math.max(c[2], c[3])), cv = document.createElement('canvas');
+                  cv.width = Math.max(1, Math.round(c[2] * s)); cv.height = Math.max(1, Math.round(c[3] * s));
+                  cv.getContext('2d').drawImage(im, c[0], c[1], c[2], c[3], 0, 0, cv.width, cv.height);
+                  try { const r = await new (this.zx().BrowserMultiFormatReader)(this.zxHints()).decodeFromImageUrl(cv.toDataURL('image/jpeg', 0.92)); if (r) return ok(r.getText()); } catch (e2) {}
+                }
+                ok('');
+              } catch (e) { ok(''); }
+            };
+            im.onerror = () => ok(''); im.src = url;
+          } catch (e) { ok(''); }
+        });
+      },
+      async camToggle() {
+        const s = this.scan; if (!s) return;
+        if (s.cam) return this.camStop();
+        if (!this.zx()) return E.toast(this.t('مكتبة قراءة الباركود غير محمّلة'), 'er');
+        let rd = null;
+        try {
+          s.cam = true;
+          await this.$nextTick();
+          const v = this.$refs.scanCam; if (!v) { s.cam = false; return; }
+          // القارئ نفسه يُحفظ ليُوقف (reset): الإصدار 0.23 من المكتبة لا يعيد مقبض إيقاف من هذه الدعوة،
+          // فبلا reset تبقى حلقة القراءة تعمل على الفيديو والكاميرا مفتوحة بعد إغلاق الماسح
+          rd = new (this.zx().BrowserMultiFormatReader)(this.zxHints());
+          camReader = rd;
+          await rd.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } }, v, (res) => {
+            if (res && this.scan && !this.scan.busy && camReader === rd) { const code = res.getText(); this.camStop(); this.onScan(code); }
+          });
+          // أُغلق الماسح أثناء بدء الكاميرا: reset السابق سبق انطلاق الحلقة، فيُعاد بعدها
+          if (camReader !== rd) { try { rd.reset(); } catch (e) {} }
+        } catch (e) {
+          if (camReader !== rd) return; // أُغلق الماسح أثناء بدء الكاميرا: لا رسالة ولا كاميرا
+          this.camStop();
+          E.toast(this.t(e && e.name === 'NotAllowedError' ? 'الوصول إلى الكاميرا مرفوض من النظام' : e && e.name === 'NotFoundError' ? 'لا توجد كاميرا على هذا الجهاز' : 'تعذر تشغيل الكاميرا — استخدم صورة أو مسدس الباركود'), 'er');
+        }
+      },
+      camStop() {
+        const rd = camReader; camReader = null;
+        if (rd) { try { rd.reset(); } catch (e) {} } // يوقف الحلقة ومسار الفيديو (الكاميرا مطفأة فعلاً)
+        if (this.scan) this.scan.cam = false;
+      },
+
       // ---------- نقل أصناف إلى قسم آخر (ما استُورد قبل اختيار القسم أو أُدخل في قسم خطأ) ----------
       openMove() { this.mv = { q: '', hits: [], picked: [], to: '' }; },
       async mvSearch() { const q = this.mv.q.trim(); if (!q) return; const l = await E.run(() => E.call('catalog.list', { q, limit: 12, business_type: E.S.profId })); if (l) this.mv.hits = (l.rows || []).filter(p => !this.mv.picked.some(x => x.id === p.id)); },
@@ -110,6 +258,7 @@
         <select class="qi" v-model="act" style="width:130px"><option :value="0">{{ t('الكل') }}</option><option :value="1">{{ t('نشط') }} {{ t('فقط') }}</option></select>
         <button class="qb" v-if="!ro" @click="cm = true"><i class="fas fa-folder-tree"></i> {{ t('التصنيفات') }}</button>
         <button class="qb" v-if="!ro" @click="edit(null)"><i class="fas fa-plus"></i> {{ t('إضافة صنف') }}</button>
+        <button class="qb" @click="openScan"><i class="fas fa-barcode"></i> {{ t('مسح باركود') }}</button>
         <button class="qb" v-if="!ro && hasVariants" @click="vm = { name: '', sku: '', category_id: '', business_type: E.S.profId, unit: 'قطعة', cost: 0, price: 0, sizes: '', colors: '' }"><i class="fas fa-shirt"></i> {{ t('نسخ مقاس/لون') }}</button>
         <button class="qb" v-if="!ro" @click="doCsv"><i class="fas fa-file-import"></i> {{ t('استيراد CSV') }}</button>
         <button class="qb" v-if="!ro" @click="importLegacy"><i class="fas fa-arrow-down-wide-short"></i> {{ t('من الأصناف الحالية') }}</button>
@@ -118,7 +267,7 @@
       </div>
       <div class="tbw"><table class="qt"><thead><tr><th style="width:46px"></th><th>{{ t('الصنف') }}</th><th>{{ t('الكود') }}</th><th>{{ t('الباركود') }}</th><th>{{ t('التصنيف') }}</th><th>{{ t('الوحدة') }}</th><th class="n">{{ t('التكلفة') }}</th><th class="n">{{ t('السعر') }}</th><th class="n">{{ t('الرصيد') }}</th><th></th><th v-if="!ro"></th></tr></thead>
         <tbody><tr v-for="p in res.rows" :key="p.id" :class="{ off: !p.active }">
-          <td><ui-thumb :src="p.image"></ui-thumb></td>
+          <td><ui-thumb :src="p.image_thumb"></ui-thumb></td>
           <td><div class="b">{{ p.name }}</div><div class="muted sm" v-if="attrTxt(p)">{{ attrTxt(p) }}</div><div class="gap" style="margin-top:3px"><span class="tag info" v-if="p.kind && p.kind !== 'sold'">{{ t(p.kindLabel) }}</span><span class="tag ok" v-if="p.has_recipe">{{ t('له وصفة') }}</span><span class="tag" v-if="p.use_batches">{{ t('تشغيلات وصلاحية') }}</span><span class="tag" v-if="p.sell_by === 2">{{ t('بالوزن') }}</span><span class="tag" v-if="!p.track_stock">{{ t('بلا مخزون') }}</span><span class="tag" v-if="p.units && p.units.length">{{ p.units.length }} {{ t('وحدة') }}</span></div></td>
           <td class="n muted">{{ p.sku }}</td><td class="n muted">{{ p.barcode }}</td><td>{{ p.category_name }}</td><td>{{ p.unit }}</td>
           <td class="n">{{ E.money(p.cost) }}</td><td class="n b">{{ E.money(p.price) }}</td>
@@ -134,8 +283,8 @@
         <div class="fm"><div class="row">
           <div class="c2" style="text-align:center"><label class="qk">{{ t('الصورة') }}</label><ui-thumb :src="m.image" style="width:74px;height:74px"></ui-thumb><div style="margin-top:5px"><label class="qb xs" style="cursor:pointer"><i class="fas fa-camera"></i> {{ t('اختيار') }}<input type="file" accept="image/*" style="display:none" @change="onImg"></label> <button class="qb xs" v-if="m.image" @click="m.image = ''"><i class="fas fa-times"></i></button></div></div>
           <div class="c10"><label class="qk">{{ t('اسم الصنف') }} <b>*</b></label><input class="qi" v-model="m.name" maxlength="200"></div>
-          <div class="c3"><label class="qk">{{ t('الكود') }}</label><input class="qi" v-model="m.sku" maxlength="80"></div>
-          <div class="c3"><label class="qk">{{ t('الباركود') }}</label><input class="qi" v-model="m.barcode" maxlength="80"></div>
+          <div class="c3"><label class="qk">{{ t('الكود') }}</label><div class="gap"><input class="qi" v-model="m.sku" maxlength="80" style="flex:1;min-width:0"><button class="qb sm" @click="openGen('sku')" :title="t('توليد كود تلقائي غير مكرر')"><i class="fas fa-wand-magic-sparkles"></i></button></div></div>
+          <div class="c3"><label class="qk">{{ t('الباركود') }}</label><div class="gap"><input class="qi" v-model="m.barcode" maxlength="80" style="flex:1;min-width:0"><button class="qb sm" @click="openGen('bc')" :title="t('توليد باركود تلقائي غير مكرر')"><i class="fas fa-barcode"></i></button></div></div>
           <div class="c6"><label class="qk">{{ t('التصنيف') }}</label><select class="qi" v-model="m.category_id"><option value="">{{ t('بدون') }}</option><option v-for="c in cats" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
           <div class="c2"><label class="qk">{{ t('الوحدة') }}</label><input class="qi" v-model="m.unit" maxlength="30"></div>
           <div class="c2"><label class="qk">{{ t('التكلفة') }}</label><input class="qi" type="number" min="0" step="any" v-model.number="m.cost"></div>
@@ -190,6 +339,41 @@
           <div class="c5"><label class="qk">{{ t('سيُنشأ') }}</label><div class="b acc">{{ vm.name ? vm.name : '…' }} × {{ Math.max(1, vm.sizes.split(/[،,]/).filter(x => x.trim()).length) * Math.max(1, vm.colors.split(/[،,]/).filter(x => x.trim()).length) }} {{ t('نسخة') }}</div></div>
         </div></div>
         <template #f><button class="qb p" @click="makeVariants"><i class="fas fa-check"></i> {{ t('إنشاء') }}</button><button class="qb" @click="vm = null">{{ t('إلغاء') }}</button></template>
+      </ui-modal>
+
+      <ui-modal v-if="gen" :title="gen.kind === 'sku' ? t('توليد كود للصنف') : t('توليد باركود للصنف')" width="460px" @close="gen = null">
+        <div class="note">{{ gen.kind === 'sku' ? t('الكود = بادئة تحددها + رقم متتابع. يبدأ بعد آخر كود قائم بهذه البادئة ويتخطى أي كود مستخدم — ولو لصنف محذوف — فلا يتكرر.') : t('باركود داخلي بصيغة EAN-13 برقم تحققي صحيح، يبدأ بـ 2 (نطاق المتجر) فلا يتعارض مع باركودات المصنعين، ويتخطى أي باركود مستخدم — ولو لصنف محذوف.') }}</div>
+        <div class="fm"><div class="row">
+          <template v-if="gen.kind === 'sku'">
+            <div class="c8"><label class="qk">{{ t('البادئة') }} — {{ t('اختياري') }}</label><input class="qi" v-model="gen.prefix" maxlength="30" :placeholder="t('مثال: PRD-')" @input="genPreview" style="direction:ltr;text-align:left"></div>
+            <div class="c4"><label class="qk">{{ t('عدد الأرقام') }}</label><select class="qi" v-model.number="gen.width" @change="genPreview"><option :value="4">4</option><option :value="5">5</option><option :value="6">6</option><option :value="7">7</option></select></div>
+          </template>
+          <div v-else class="c12"><label class="qk">{{ t('بادئة داخلية') }} — {{ t('رقمان تختارهما لمتجرك') }}</label><input class="qi" v-model="gen.bc" maxlength="2" inputmode="numeric" @input="genPreview" style="direction:ltr;text-align:left"></div>
+          <div class="c12"><label class="qk">{{ gen.kind === 'sku' ? t('الكود المقترح') : t('الباركود المقترح') }}</label>
+            <div class="gen-val" style="direction:ltr;text-align:center;font-size:22px;font-weight:800;letter-spacing:1px;padding:8px;border:1px solid var(--brd);border-radius:8px;min-height:40px">{{ gen.value || '…' }}</div>
+            <svg v-if="gen.kind !== 'sku'" ref="genSvg" style="width:100%;max-width:300px;display:block;margin:10px auto 0"></svg></div>
+        </div></div>
+        <template #f><button class="qb p" :disabled="!gen.value || gen.busy" @click="genUse"><i class="fas fa-check"></i> {{ t('استخدام') }}</button><button class="qb" @click="genPreview" :disabled="gen.busy"><i class="fas fa-rotate"></i> {{ t('آخر') }}</button><button class="qb" @click="gen = null">{{ t('إلغاء') }}</button></template>
+      </ui-modal>
+
+      <ui-modal v-if="scan" :title="t('مسح باركود')" width="580px" @close="scanClose">
+        <div class="note"><i class="fas fa-barcode" style="color:var(--acc);margin-left:5px"></i>{{ t('امسح الباركود بالمسدس أو اكتبه ثم Enter. الصنف الموجود يُفتح للتعديل، وغير الموجود تُجلب بياناته الأساسية إن وجدت في قواعد بيانات المنتجات المفتوحة.') }}</div>
+        <div class="gap" style="margin-top:10px"><input ref="scanIn" class="qi scan-in" v-model="scan.code" style="flex:1;min-width:0;font-size:16px;direction:ltr;text-align:center" :placeholder="t('امسح أو اكتب الباركود / الكود')" @keyup.enter="onScan(scan.code)" :disabled="scan.busy"><button class="qb p" @click="onScan(scan.code)" :disabled="scan.busy" :title="t('بحث')"><i class="fas fa-search"></i></button>
+          <label class="qb" style="cursor:pointer" :title="t('صورة فيها الباركود (من الهاتف)')"><i class="fas fa-image"></i> {{ t('من صورة') }}<input type="file" accept="image/*" class="scan-file" style="display:none" @change="scanFromImg"></label>
+          <button v-if="scan.camAvail" class="qb" @click="camToggle"><i class="fas fa-camera"></i> {{ scan.cam ? t('إيقاف الكاميرا') : t('كاميرا') }}</button></div>
+        <video v-if="scan.cam" ref="scanCam" playsinline muted autoplay style="width:100%;max-height:260px;margin-top:8px;border-radius:8px;background:#000;display:block"></video>
+        <label class="qck" style="margin-top:8px"><input type="checkbox" v-model="scan.online" @change="scanSave"> {{ t('إن لم يوجد لديك: ابحث في قواعد بيانات المنتجات المفتوحة (يُرسل رقم الباركود فقط)') }}</label>
+        <div class="scan-res" style="margin-top:10px">
+          <div v-if="scan.busy" class="muted"><i class="fas fa-spinner fa-spin"></i> {{ t('جارٍ البحث…') }}</div>
+          <template v-else-if="scan.hit"><div class="note" style="background:rgba(0,212,170,.12)"><i class="fas fa-circle-check" style="color:var(--acc)"></i> {{ t('موجود لديك') }}: <b>{{ scan.hit.name }}</b><div class="muted sm" style="margin-top:4px">{{ t('الكود') }} {{ scan.hit.sku || '—' }} · {{ t('الباركود') }} {{ scan.hit.barcode || '—' }} · {{ t('السعر') }} {{ E.money(scan.hit.price) }} · {{ t('الرصيد') }} {{ E.num(scan.hit.qty) }}<span v-if="!scan.hit.active"> · <span class="tag bad">{{ t('موقوف') }}</span></span></div></div></template>
+          <div v-else-if="scan.other" class="note" style="background:var(--yel2)"><i class="fas fa-triangle-exclamation" style="color:var(--yel)"></i> {{ t('هذا الكود لصنف في قسم آخر') }}: {{ t(scan.other) }}</div>
+          <div v-else-if="scan.info" class="gap" style="align-items:flex-start"><ui-thumb :src="scan.info.image" style="width:64px;height:64px;flex:none"></ui-thumb><div style="flex:1"><div class="b">{{ scan.info.name }}</div><div class="muted sm">{{ scan.info.quantity }}<span v-if="scan.info.brand"> · {{ scan.info.brand }}</span> · {{ t('المصدر') }}: {{ scan.info.source === 'food' ? 'Open Food Facts' : scan.info.source === 'beauty' ? 'Open Beauty Facts' : scan.info.source === 'pet' ? 'Open Pet Food Facts' : 'Open Products Facts' }}</div><div class="muted sm">{{ t('السعر والتكلفة تُدخلهما أنت') }}</div></div></div>
+          <div v-else-if="scan.msg" class="muted">{{ t(scan.msg) }}</div>
+        </div>
+        <template #f>
+          <button v-if="!scan.busy && scan.hit && !ro" class="qb p" @click="scanEdit"><i class="fas fa-pen"></i> {{ t('تعديل الصنف') }}</button>
+          <button v-else-if="!scan.busy && !scan.hit && !scan.other && scan.code.trim() && !ro" class="qb p" @click="scanAdd"><i class="fas fa-plus"></i> {{ t('إضافة كصنف جديد') }}</button>
+          <button class="qb" @click="scanClose">{{ t('إغلاق') }}</button></template>
       </ui-modal>
 
       <ui-modal v-if="imp" :title="t('نتيجة الاستيراد')" width="440px" @close="imp = null">

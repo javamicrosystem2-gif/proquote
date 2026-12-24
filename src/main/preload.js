@@ -97,6 +97,8 @@ contextBridge.exposeInMainWorld('proquote', {
     put: (id, data, type) => ipcRenderer.invoke('docblobs:put', id, data, type),
     get: (id) => ipcRenderer.invoke('docblobs:get', id),
     thumb: (id) => ipcRenderer.invoke('docblobs:thumb', id),
+    // مصغّر البطاقة يصنعه محرك العرض في الواجهة (يحترم اتجاه الصورة وشفافيتها) ويخزنه هنا
+    thumbPut: (id, t) => ipcRenderer.invoke('docblobs:thumbPut', id, t),
     remove: (ids) => ipcRenderer.invoke('docblobs:remove', ids),
     removeAll: () => ipcRenderer.invoke('docblobs:removeAll'),
     keys: () => ipcRenderer.invoke('docblobs:keys'),

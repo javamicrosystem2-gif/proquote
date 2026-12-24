@@ -4,10 +4,13 @@
 const { ErpError, now, uid, outbox, audit } = require('../db');
 const registry = require('../registry');
 const settings = require('./settings');
-const { num, str, parse, round2, bool, qtyOf, totalQtyOf, productMust, page, like, saveCsv } = require('./common');
+const { num, str, parse, round2, bool, qtyOf, totalQtyOf, productMust, page, like, saveCsv, imageThumb } = require('./common');
+const session = require('../session');
 
 const BASE_UNIT = 'قطعة';
 const MAX_IMAGE = 600 * 1024;
+const MAX_THUMB = 64 * 1024;
+const THUMB_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 const recipes = require('./recipes');
 
 function rowView(db, p, branchId) {
@@ -50,6 +53,13 @@ function assertBarcodesFree(db, codes, selfId) {
   }
 }
 
+// الرقم التحققي لـ EAN-13: أرقام المواضع الفردية (من اليسار) ×1 والزوجية ×3، وما ينقص المجموع من عشرة
+function eanCheck(d12) {
+  let s = 0;
+  for (let i = 0; i < 12; i++) s += (d12.charCodeAt(i) - 48) * (i % 2 ? 3 : 1);
+  return String((10 - (s % 10)) % 10);
+}
+
 function saveProduct(ctx, a) {
   const { db, sess } = ctx;
   const id = a.id ? String(a.id) : null;
@@ -88,6 +98,10 @@ function saveProduct(ctx, a) {
   const sellBy = [1, 2, 3].indexOf(parseInt(a.sell_by, 10)) >= 0 ? parseInt(a.sell_by, 10) : (prof && prof.flags && prof.flags.weighted ? 2 : 1);
   let image = null;
   if (typeof a.image === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(a.image) && a.image.length <= MAX_IMAGE) image = a.image;
+  // مصغّر الصورة يُحفظ معها ليُعرض في قائمة الأصناف دون إرسال الصورة كاملة مع كل صف. يُنشأ هنا
+  // من الصورة، فإن لم تُفك هنا (GIF مثلاً) فالذي صنعته الواجهة بمحرك العرض
+  let imageThumbData = image ? imageThumb(image, 80) : null;
+  if (!imageThumbData && image && typeof a.image_thumb === 'string' && a.image_thumb.length <= MAX_THUMB && THUMB_RE.test(a.image_thumb)) imageThumbData = a.image_thumb;
   const units = [];
   for (const u of (Array.isArray(a.units) ? a.units : [])) {
     const n = str(u && u.name, 30), f = num(u && u.factor);
@@ -102,14 +116,14 @@ function saveProduct(ctx, a) {
   const newId = existing ? id : uid();
   if (existing) {
     db.prepare(`UPDATE products SET sku=?,name=?,barcode=?,category_id=?,business_type=?,unit=?,cost=?,price=?,tax_rate=?,track_stock=?,min_stock=?,
-      use_batches=?,sell_by=?,attrs=?,image=?,active=?,sort=?,updated_at=?,kind=?,einvoice_code=? WHERE id=?`)
-      .run(sku || null, name, codes[0] || null, categoryId, bt, unit, cost, price, taxRate, track ? 1 : 0, minStock, useBatches ? 1 : 0, sellBy, attrsJson, image, active ? 1 : 0, sort, at, kind, einvoiceCode, id);
+      use_batches=?,sell_by=?,attrs=?,image=?,image_thumb=?,active=?,sort=?,updated_at=?,kind=?,einvoice_code=? WHERE id=?`)
+      .run(sku || null, name, codes[0] || null, categoryId, bt, unit, cost, price, taxRate, track ? 1 : 0, minStock, useBatches ? 1 : 0, sellBy, attrsJson, image, imageThumbData, active ? 1 : 0, sort, at, kind, einvoiceCode, id);
     db.prepare('DELETE FROM product_barcodes WHERE product_id = ?').run(id);
     db.prepare('DELETE FROM product_units WHERE product_id = ?').run(id);
   } else {
-    db.prepare(`INSERT INTO products(id,sku,name,barcode,category_id,business_type,unit,cost,price,tax_rate,track_stock,min_stock,use_batches,sell_by,attrs,image,active,sort,at,by,kind,einvoice_code)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(newId, sku || null, name, codes[0] || null, categoryId, bt, unit, cost, price, taxRate, track ? 1 : 0, minStock, useBatches ? 1 : 0, sellBy, attrsJson, image, active ? 1 : 0, sort, at, sess ? sess.uid : null, kind, einvoiceCode);
+    db.prepare(`INSERT INTO products(id,sku,name,barcode,category_id,business_type,unit,cost,price,tax_rate,track_stock,min_stock,use_batches,sell_by,attrs,image,image_thumb,active,sort,at,by,kind,einvoice_code)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(newId, sku || null, name, codes[0] || null, categoryId, bt, unit, cost, price, taxRate, track ? 1 : 0, minStock, useBatches ? 1 : 0, sellBy, attrsJson, image, imageThumbData, active ? 1 : 0, sort, at, sess ? sess.uid : null, kind, einvoiceCode);
   }
   const insB = db.prepare('INSERT INTO product_barcodes(product_id,barcode,unit) VALUES(?,?,?)');
   for (const b of (Array.isArray(a.barcodes) ? a.barcodes : [])) {
@@ -226,11 +240,22 @@ module.exports = {
     const where = 'WHERE ' + w.join(' AND ');
     const total = db.prepare('SELECT COUNT(*) AS c FROM products p ' + where).get(...args).c;
     const bs = branchId ? ' AND m.branch_id = ?' : '';
+    // صورة الصنف كاملة لا تُرسل مع القائمة (كبيرة)، لكن مصغّرها يُرسل ليُعرض في عمود الصورة — كان
+    // العمود يقرأ الصورة المحذوفة فبقي فارغاً دائماً. ما حفظ قبل المصغّرات يُنشأ مصغّره هنا مرة ويُخزَّن
+    const canWrite = !!(ctx.sess && !ctx.sess.readOnly && session.can(ctx.sess.role, 'catalog.write'));
+    const keep = [];
     const rows = db.prepare(`SELECT p.*, c.name AS category_name,
         COALESCE((SELECT SUM(m.qty) FROM stock_moves m WHERE m.product_id = p.id ${bs}),0) AS qty
       FROM products p LEFT JOIN categories c ON c.id = p.category_id ${where}
       ORDER BY p.sort, p.name COLLATE NOCASE LIMIT ? OFFSET ?`).all(...(branchId ? [branchId] : []), ...args, limit, offset)
-      .map(p => Object.assign({}, p, { attrs: parse(p.attrs, null), track_stock: !!p.track_stock, use_batches: !!p.use_batches, active: !!p.active, qty: round2(p.qty), image: undefined, kind: recipes.kindOf(p, db) }));
+      .map(p => {
+        let th = p.image_thumb || null;
+        if (!th && p.image) { th = imageThumb(p.image, 80); if (th) keep.push([th, p.id]); }
+        const rest = Object.assign({}, p); // الصورة الكاملة لا تغادر الخلفية مع القائمة
+        delete rest.image;
+        return Object.assign(rest, { attrs: parse(p.attrs, null), track_stock: !!p.track_stock, use_batches: !!p.use_batches, active: !!p.active, qty: round2(p.qty), image_thumb: th, kind: recipes.kindOf(p, db) });
+      });
+    if (canWrite && keep.length) { const up = db.prepare('UPDATE products SET image_thumb = ? WHERE id = ?'); for (const k of keep) up.run(k[0], k[1]); }
     // شبكة الكاشير تعرض الوحدات وباركودات الصنف (البيع بالوحدة الكبيرة من البلاطة مباشرة)
     const uSt = db.prepare('SELECT name, factor, price FROM product_units WHERE product_id = ? ORDER BY rowid');
     const bSt = db.prepare('SELECT barcode, unit FROM product_barcodes WHERE product_id = ? ORDER BY rowid');
@@ -276,6 +301,49 @@ module.exports = {
     v.menu = recipes.menuOf(db, p.id);
     if (p.use_batches) v.batches = branchId ? require('./common').batchesWithQty(db, branchId, p.id) : [];
     return v;
+  } },
+
+  // ---------- أدوات إضافة صنف: كود أو باركود تلقائي غير مكرر ----------
+  // الكود: بادئة يختارها المستخدم + رقم متتابع بعرض ثابت. يبدأ بعد أكبر رقم قائم بهذه البادئة
+  // ويقفز على كل كود مستخدم — ولو لصنف محذوف — فلا يتكرر مع أي منتج آخر
+  'catalog.nextCode': { need: 'catalog.read', fn(ctx, a) {
+    const { db } = ctx;
+    const prefix = str(a.prefix, 30).replace(/\s+/g, '');
+    const width = Math.min(12, Math.max(1, parseInt(a.width, 10) || 5));
+    const re = new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\d{' + width + '})$');
+    let max = 0;
+    for (const r of db.prepare('SELECT sku FROM products WHERE sku IS NOT NULL').all()) {
+      const m = re.exec(String(r.sku));
+      if (m) { const n = parseInt(m[1], 10); if (n > max) max = n; }
+    }
+    const taken = db.prepare('SELECT 1 FROM products WHERE sku = ? COLLATE NOCASE LIMIT 1');
+    let n = max, code = '';
+    do { n++; code = prefix + String(n).padStart(width, '0'); } while (taken.get(code) && n < max + 100000);
+    if (code.length > 80 || taken.get(code)) throw new ErpError('NO_CODE', 'لم أجد كوداً فارغاً بهذه البادئة — جرّب بادئة أقصر');
+    return { code, prefix, width };
+  } },
+  // الباركود: EAN-13 برقم تحققي صحيح يبدأ بـ 2 (نطاق «باركود المتجر الداخلي» في GS1 فلا يتعارض مع
+  // باركودات المصنعين) + بادئة داخلية من خانتين يختارها المستخدم + 9 أرقام متتابعة. يبدأ بعد أكبر
+  // رقم قائم بنفس البادئة، ويقفز على كل باركود مستخدم — في عمود الباركود أو في الباركودات الإضافية
+  // ولو لصنف محذوف — فلا يتكرر مع أي منتج آخر
+  'catalog.nextBarcode': { need: 'catalog.read', fn(ctx, a) {
+    const { db } = ctx;
+    const head = '2' + String(a.prefix == null ? '00' : a.prefix).replace(/\D/g, '').slice(0, 2).padStart(2, '0');
+    const re = new RegExp('^' + head + '(\\d{9})\\d$');
+    let max = 0;
+    for (const r of db.prepare('SELECT barcode FROM products WHERE barcode IS NOT NULL UNION SELECT barcode FROM product_barcodes').all()) {
+      const m = re.exec(String(r.barcode));
+      if (m) { const n = parseInt(m[1], 10); if (n > max) max = n; }
+    }
+    const used = db.prepare('SELECT 1 FROM products WHERE barcode = ? UNION SELECT 1 FROM product_barcodes WHERE barcode = ? LIMIT 1');
+    let n = max, code = '';
+    do {
+      if (++n > 999999999) throw new ErpError('NO_BARCODE', 'نفدت أرقام هذه البادئة — جرّب بادئة أخرى');
+      const body = head + String(n).padStart(9, '0');
+      code = body + eanCheck(body);
+    } while (used.get(code, code) && n < max + 1000000);
+    if (used.get(code, code)) throw new ErpError('NO_BARCODE', 'لم أجد باركوداً فارغاً بهذه البادئة');
+    return { code, head };
   } },
 
   // نقل أصناف من قسم (مهنة) إلى قسم آخر — أداة «انقلها لقسم آخر» التي تذكرها رسالة إيقاف القسم،

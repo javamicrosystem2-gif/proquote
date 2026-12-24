@@ -25,7 +25,7 @@ function loadMethods() {
     require('./services/transfers'), require('./services/counts'), require('./services/customers'), require('./services/sales'), require('./services/shifts'),
     require('./services/expenses'), require('./services/reports'), require('./services/receipt'), require('./services/professions'),
     require('./services/approvals'), require('./services/recipes'), require('./services/restaurant'), require('./services/waste'),
-    require('./services/purchase-orders'), require('./services/exports'), require('./services/einvoice'));
+    require('./services/purchase-orders'), require('./services/exports'), require('./services/einvoice'), require('./services/scans'));
   methods['settings.get'] = { need: 'settings.read', fn(ctx) { return require('./services/settings').get(ctx.db); } };
   methods['settings.save'] = { need: 'settings.write', fn(ctx, a) { return require('./services/settings').set(ctx.db, a); } };
   methods['session.end'] = { need: 'meta', fn(ctx) { sessions.delete(ctx.senderId); return { ok: true }; } };

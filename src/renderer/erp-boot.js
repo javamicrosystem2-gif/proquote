@@ -6,7 +6,8 @@
 // ============================================================
 (function () {
   const BASE = 'erp/';
-  const FILES = ['vendor/vue.global.prod.js', 'erp.css', '10-api.js', '20-ui.js', '25-pos-ui.js', 'i18n-en.js', '30-dashboard.js', '40-org.js', '45-tables.js', '50-catalog.js', '55-recipes.js',
+  // zxing: قراءة الباركود من الكاميرا أو من صورة في ماسح أصناف ERP — تُحمَّل مع القسم فقط لا مع بدء البرنامج
+  const FILES = ['vendor/vue.global.prod.js', 'vendor/zxing.min.js', 'erp.css', '10-api.js', '20-ui.js', '25-pos-ui.js', 'i18n-en.js', '30-dashboard.js', '40-org.js', '45-tables.js', '50-catalog.js', '55-recipes.js',
     '60-stock.js', '70-purchasing.js', '80-pos.js', '85-shifts.js', '90-customers.js', '95-expenses.js', '100-reports.js', '110-settings.js', '200-kds.js', '190-app.js'];
   const done = new Set();    // ما حُمّل فعلاً
   const loading = new Map(); // ما يُحمَّل الآن: المحاولات المتزامنة تنتظر الحمل نفسه فلا يُنفَّذ ملف مرتين

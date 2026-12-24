@@ -107,4 +107,31 @@ function saveCsv(ctx, filename, text) {
   return { saved: true, path: file };
 }
 
-module.exports = { num, str, parse, round2, bool, pad2, qtyOf, totalQtyOf, branchMust, productMust, postMove, findOrCreateBatch, batchesWithQty, allocateFefo, checkAllocation, localDateStr, parseDay, dayRange, page, esc, like, saveCsv, ErpError, now, uid, outbox, nextNumber: require('../db').nextNumber };
+// مصغّر JPEG (أطول ضلع max) لصورة محفوظة كعنوان بيانات — لعرض صورة الصنف في القائمة دون إرسال
+// الصورة الكاملة مع كل صف. الشفاف يُرسم فوق الأبيض (JPEG لا يحمله، وكان يصير أسود): bitmap
+// الصورة المفكوكة من Chromium مضروب الألفا مسبقاً فيُضاف إليه ما ينقصه من الأبيض. يعيد null إن لم تُفك
+function imageThumb(dataUrl, max) {
+  try {
+    const s = String(dataUrl || ''), i = s.indexOf('base64,');
+    if (i < 0) return null;
+    const { nativeImage } = require('electron');
+    let img = nativeImage.createFromBuffer(Buffer.from(s.slice(i + 7), 'base64'));
+    if (img.isEmpty()) return null;
+    const sz = img.getSize(), bm = img.toBitmap(); // BGRA
+    let any = false;
+    for (let k = 3; k < bm.length; k += 4) if (bm[k] < 255) { any = true; break; }
+    if (any) {
+      for (let k = 0; k < bm.length; k += 4) {
+        const w = 255 - bm[k + 3];
+        bm[k] = Math.min(255, bm[k] + w); bm[k + 1] = Math.min(255, bm[k + 1] + w); bm[k + 2] = Math.min(255, bm[k + 2] + w); bm[k + 3] = 255;
+      }
+      img = nativeImage.createFromBitmap(bm, { width: sz.width, height: sz.height });
+    }
+    const mx = Math.max(sz.width || 1, sz.height || 1);
+    const sm = mx > max ? img.resize({ width: Math.max(1, Math.round(sz.width * max / mx)), height: Math.max(1, Math.round(sz.height * max / mx)) }) : img;
+    const jpg = sm.toJPEG(76);
+    return jpg.length ? 'data:image/jpeg;base64,' + jpg.toString('base64') : null;
+  } catch (_) { return null; }
+}
+
+module.exports = { num, str, parse, round2, bool, pad2, qtyOf, totalQtyOf, branchMust, productMust, postMove, findOrCreateBatch, batchesWithQty, allocateFefo, checkAllocation, localDateStr, parseDay, dayRange, page, esc, like, saveCsv, imageThumb, ErpError, now, uid, outbox, nextNumber: require('../db').nextNumber };

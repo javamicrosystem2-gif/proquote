@@ -362,33 +362,40 @@ return {noSvg:noSvg,black:black,withSvg:withSvg,ok:noSvg&&black&&withSvg}}catch(
   R('ملصق الباركود: إخفاء الباركود يعمل + كل النصوص بالأسود', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
 
   // ===== التعديلات العشرة (9.24.0): بنود 3–9 و10 =====
-  // 45) عروض الأسعار: شيكبوكس «الإجمالي» يخفي/يظهر الإجمالي في النموذج فوراً وفي المعاينة، و«إجمالي الكميات» يعمل، ويُحفظان مع المستند ويُستعادان
+  // 45) عروض الأسعار: «الإجمالي» في إعدادات الأعمدة يخفي/يظهر فوراً عمود الإجمالي وصفّي المجموع والإجمالي في النموذج
+  //     والمعاينة (ولا يُذكر الإجمالي في نص المشاركة)، و«إجمالي الكميات» يعمل، ويُحفظان مع المستند ويُستعادان
   t = await js(`(async function(){try{
-var wait=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
-var base={id:'uitQ1',number:'QT-9001',date:'2026-12-15',expiry:'2027-01-14',status:'draft',currency:'ج.م',subject:'عرض الفحص',clientName:'عميل الفحص',items:[{productCode:'',description:'صنف أول',quantity:2,unitPrice:100,total:200},{productCode:'',description:'صنف ثان',quantity:3,unitPrice:50,total:150}],extraCols:[],subtotal:350,discount:0,tax:0,taxRate:0,shipping:0,total:350,showCode:true};
-var seed=function(o){localStorage.setItem('pq5_q',JSON.stringify([Object.assign(JSON.parse(JSON.stringify(base)),o)]))};
-go('quotes');await wait(400);
-seed({showTotal:true,showQtyTotal:true});vQ('uitQ1');await wait(400);var on=document.getElementById('pvC').innerHTML;
-seed({showTotal:false,showQtyTotal:false});vQ('uitQ1');await wait(400);var off=document.getElementById('pvC').innerHTML;
-var totOn=on.indexOf('<span>الإجمالي</span>')>=0&&on.indexOf('المجموع')>=0,qtyOn=/<span>إجمالي الكميات<\\/span><span>5(\\.0+)?<\\/span>/.test(on);
-var totOff=off.indexOf('<span>الإجمالي</span>')<0&&off.indexOf('المجموع')>=0,qtyOff=off.indexOf('إجمالي الكميات')<0;
-cm('mP');
-// النموذج: إجمالي الكميات يظهر سطره بالمجموع، والشيكبوكس يخفي سطر الإجمالي فوراً، ثم يُحفظان ويُستعادان
-seed({showTotal:true,showQtyTotal:true});edQ('uitQ1');await wait(500);
-var rows=document.querySelectorAll('#qib tr');rows[0].querySelector('.q-qty').value='2';rows[1].querySelector('.q-qty').value='3';
-var cbTot=document.getElementById('qTTotal'),cbQty=document.getElementById('qTQty');cbQty.checked=true;cbTot.checked=true;document.getElementById('qTTax').checked=false;recalc();
-var qtyRow=document.getElementById('qQtyRow');var qtyLive=!!qtyRow&&qtyRow.style.display==='flex'&&/^5(\\.0+)?$/.test(qtyRow.querySelector('span:last-child').textContent.trim());
-var totRow=document.getElementById('dtot').closest('div');var totShown=totRow.style.display!=='none';
-cbTot.checked=false;recalc();var totHidden=totRow.style.display==='none';
-cbTot.checked=true;recalc();var totBack=totRow.style.display!=='none';
-cbTot.checked=false;saveQ();await wait(300);
-var d=ld('pq5_q').find(function(x){return x.id==='uitQ1'});var saved=!!d&&d.showTotal===false&&d.showQtyTotal===true;
-edQ('uitQ1');await wait(500);recalc();
-var restored=document.getElementById('qTTotal').checked===false&&document.getElementById('qTQty').checked===true&&document.getElementById('dtot').closest('div').style.display==='none'&&document.getElementById('qQtyRow').style.display==='flex';
-try{cm('mQ')}catch(e){}
-return {totOn:totOn,qtyOn:qtyOn,totOff:totOff,qtyOff:qtyOff,qtyLive:qtyLive,totShown:totShown,totHidden:totHidden,totBack:totBack,saved:saved,restored:restored,
-  ok:totOn&&qtyOn&&totOff&&qtyOff&&qtyLive&&totShown&&totHidden&&totBack&&saved&&restored}}catch(e){return 'ERR:'+e.message}})()`);
-  R('عروض الأسعار: «الإجمالي» يخفي/يظهر الإجمالي في النموذج والمعاينة، و«إجمالي الكميات» يعمل، ويُحفظان ويُستعادان', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
+  var wait=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+  var money=function(v){return new RegExp('(^|[^0-9])'+v+'(\\.0+)?([^0-9]|$)')};
+  var base={id:'uitQ1',number:'QT-9001',date:'2026-12-15',expiry:'2027-01-14',status:'draft',currency:'ج.م',subject:'عرض الفحص',clientName:'عميل الفحص',items:[{productCode:'',description:'صنف أول',quantity:2,unitPrice:100,total:200},{productCode:'',description:'صنف ثان',quantity:3,unitPrice:50,total:150}],extraCols:[],subtotal:350,discount:0,tax:0,taxRate:0,shipping:0,total:350,showCode:true};
+  var seed=function(o){localStorage.setItem('pq5_q',JSON.stringify([Object.assign(JSON.parse(JSON.stringify(base)),o)]))};
+  // المعاينة: عمود الإجمالي (رأسه وخليتا صفّيه) وصف المجموع وسطر الإجمالي الكلي
+  var view=function(){var h=document.getElementById('pvC').innerHTML;return{col:h.indexOf('>الإجمالي</th>')>=0&&money(200).test(h)&&money(150).test(h),sub:h.indexOf('<span>المجموع</span>')>=0&&money(350).test(h),tot:h.indexOf('<span>الإجمالي</span>')>=0,qty:/<span>إجمالي الكميات<\\/span><span>5(\\.0+)?<\\/span>/.test(h)}};
+  // النموذج: عمود الإجمالي (الرأس وخلايا الصفوف) وصفّا المجموع والإجمالي في صندوق الحساب
+  var form=function(){var th=Array.prototype.map.call(document.querySelectorAll('#qTh th'),function(x){return x.textContent.trim()}).join('|'),rt=document.querySelectorAll('#qib .rt'),ds=document.getElementById('dsub'),dt=document.getElementById('dtot');return{col:th.indexOf('الإجمالي')>=0&&rt.length===2&&money(200).test(rt[0].textContent)&&money(150).test(rt[1].textContent),sub:ds.closest('div').style.display!=='none'&&money(350).test(ds.textContent),tot:dt.closest('div').style.display!=='none'&&money(350).test(dt.textContent),th:th,rts:rt.length,subDs:ds.closest('div').style.display,totDs:dt.closest('div').style.display}};
+  go('quotes');await wait(400);
+  seed({showTotal:true,showQtyTotal:true});vQ('uitQ1');await wait(400);var on=view(),shareOn=_getPvDocInfo().total;
+  seed({showTotal:false,showQtyTotal:false});vQ('uitQ1');await wait(400);var off=view(),shareOff=_getPvDocInfo().total;
+  cm('mP');
+  var totOn=on.tot&&on.col&&on.sub,qtyOn=on.qty,totOff=!off.tot&&!off.col&&!off.sub,qtyOff=!off.qty,shareOk=shareOn===350&&shareOff===null;
+  // النموذج: الشيكبوكس يخفي العمود والصفين فوراً (بلا فقد ما كُتب في البنود) ثم يعيدهما، ثم يُحفظ ويُستعاد
+  seed({showTotal:true,showQtyTotal:true});edQ('uitQ1');await wait(500);
+  var rows=document.querySelectorAll('#qib tr');rows[0].querySelector('.q-qty').value='2';rows[1].querySelector('.q-qty').value='3';
+  var cbTot=document.getElementById('qTTotal'),cbQty=document.getElementById('qTQty');cbQty.checked=true;cbTot.checked=true;document.getElementById('qTTax').checked=false;cbTot.dispatchEvent(new Event('change'));await wait(300);
+  var qtyRow=document.getElementById('qQtyRow');var qtyLive=!!qtyRow&&qtyRow.style.display==='flex'&&/^5(\\.0+)?$/.test(qtyRow.querySelector('span:last-child').textContent.trim());
+  var fOn=form(),totShown=fOn.tot&&fOn.sub&&fOn.col;
+  cbTot.checked=false;cbTot.dispatchEvent(new Event('change'));await wait(300);var fOff=form();
+  var totHidden=fOff.totDs==='none'&&fOff.subDs==='none'&&fOff.col===false&&fOff.rts===0;
+  var kept=document.querySelectorAll('#qib .q-qty').length===2&&document.querySelectorAll('#qib .q-qty')[0].value==='2'&&document.querySelectorAll('#qib .q-qty')[1].value==='3'&&document.querySelectorAll('#qib .q-desc')[1].value==='صنف ثان';
+  cbTot.checked=true;cbTot.dispatchEvent(new Event('change'));await wait(300);var totBack=form();totBack=totBack.tot&&totBack.sub&&totBack.col;
+  cbTot.checked=false;cbTot.dispatchEvent(new Event('change'));await wait(200);saveQ();await wait(300);
+  var d=ld('pq5_q').find(function(x){return x.id==='uitQ1'});var saved=!!d&&d.showTotal===false&&d.showQtyTotal===true&&d.subtotal===350&&d.total===350&&d.items.length===2&&d.items[0].total===200&&d.items[1].total===150;
+  edQ('uitQ1');await wait(500);var fBack=form();var restored=document.getElementById('qTTotal').checked===false&&document.getElementById('qTQty').checked===true&&fBack.totDs==='none'&&fBack.subDs==='none'&&fBack.rts===0&&fBack.th.indexOf('الإجمالي')<0&&document.getElementById('qQtyRow').style.display==='flex';
+  try{cm('mQ')}catch(e){}
+  return {totOn:totOn,qtyOn:qtyOn,totOff:totOff,qtyOff:qtyOff,shareOk:shareOk,qtyLive:qtyLive,totShown:totShown,totHidden:totHidden,kept:kept,totBack:totBack,saved:saved,restored:restored,
+  _d:{on:on,off:off,fOn:fOn,fOff:fOff,shareOn:shareOn,shareOff:shareOff},
+  ok:totOn&&qtyOn&&totOff&&qtyOff&&shareOk&&qtyLive&&totShown&&totHidden&&kept&&totBack&&saved&&restored}}catch(e){return 'ERR:'+e.message}})()`);
+  R('عروض الأسعار: «الإجمالي» في إعدادات الأعمدة يخفي/يظهر عمود الإجمالي وصفّي المجموع والإجمالي في النموذج والمعاينة ونص المشاركة، و«إجمالي الكميات» يعمل، ويُحفظان ويُستعادان', t && t.ok === true, typeof t === 'string' ? t : JSON.stringify(t));
 
   // 46) توليد الكود: منتج بلا كود يُولَّد له كود عند إضافته (ما دام عمود الكود ظاهراً) ويُحفظ في المنتج، وزر البند وزر «توليد أكواد» يملآن الناقص بأكواد فريدة، وبلا عمود الكود لا يُولَّد شيء
   t = await js(`(async function(){try{

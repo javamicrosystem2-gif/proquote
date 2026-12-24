@@ -205,7 +205,9 @@ return JSON.stringify(res)})()`);
     const got = docblobs.get('oldf');
     const rd = bootstore.rendererData();
     R('الملفات القديمة (بياناتها داخل القائمة) تنتقل إلى سجلات مستقلة — داخل ملف وبالجذر — والقائمة تصبح بلا بيانات', n1 === 2 && after.length === 2 && after[0].blob === 'oldf' && !after[0].data && after[1].files[0].blob === 'old2' && !after[1].files[0].data && db.getItem('pq5_dc').indexOf('"data":') < 0, 'n=' + n1);
-    R('المسح القديم PNG الكبير يُضغط عند الترحيل (نوع jpg واسمه وحجمه) وله مصغّر للعرض', !!got && got.indexOf('data:image/jpeg;base64,') === 0 && after[0].type === 'image/jpeg' && /\.jpg$/.test(after[0].name) && after[0].size < oldPng.length && (docblobs.thumb('oldf') || '').indexOf('data:image/jpeg;base64,') === 0, Math.round(oldPng.length / 1048576) + 'MB → ' + Math.round((got || '').length * 0.75 / 1048576) + 'MB');
+    // المصغّر لم يعد يُصنع في العملية الرئيسية: يصنعه محرك العرض عند أول عرض للبطاقة (كان يُخزَّن
+    // بترميز فاسد ويعبر هذا الفحص لأنه يطابق البادئة فقط) — فحصه في verify-docs
+    R('المسح القديم PNG الكبير يُضغط عند الترحيل (نوع jpg واسمه وحجمه)', !!got && got.indexOf('data:image/jpeg;base64,') === 0 && after[0].type === 'image/jpeg' && /\.jpg$/.test(after[0].name) && after[0].size < oldPng.length, Math.round(oldPng.length / 1048576) + 'MB → ' + Math.round((got || '').length * 0.75 / 1048576) + 'MB');
     R('الترحيل يُعاد بلا أثر (لا ملف يحمل بياناته)', docblobs.migrate() === 0);
     R('تحميل الواجهة من القاعدة يجلب القائمة ولا يجلب سجلات بيانات الملفات أبداً', !!rd['pq5_dc'] && !Object.keys(rd).some((k) => k.indexOf('pq5_f:') === 0 || k.indexOf('pq5_ft:') === 0), Object.keys(rd).length + ' مفتاح');
     R('بيانات الملفات تدخل النسخة الاحتياطية وتعود مع الاستعادة', (() => { const p = path.join(os.tmpdir(), 'pq-verify-scan-bak.pqbak'); db.createBackup(p, true); docblobs.remove(['oldf', 'old2']); const gone = !docblobs.get('oldf'); db.restoreBackup(p); const back = docblobs.get('oldf'); try { fs.unlinkSync(p); } catch (_) {} return gone && !!back && back.indexOf('data:image/jpeg;base64,') === 0; })());
@@ -213,10 +215,11 @@ return JSON.stringify(res)})()`);
     // الواجهة تعرض الملفات المرحَّلة بالمصغّر
     db.setItem('pq5_dc', JSON.stringify([{ id: 'oldf', title: 'مسح قديم', name: 'old_scan.jpg', type: 'image/jpeg', size: 1, blob: 'oldf', at: 1, folder: false }]));
     docblobs.put('oldf', 'data:image/png;base64,' + Buffer.from(pageImg.resize({ width: 300, height: 424 }).toPNG()).toString('base64'), 'image/png');
-    t = await js(`(async function(){localStorage.setItem('pq5_dc',JSON.stringify([{id:'oldf',title:'مسح قديم',name:'old_scan.jpg',type:'image/jpeg',size:1,blob:'oldf',at:1,folder:false}]));go('documents');await new Promise(function(r){setTimeout(r,900)});var im=document.querySelectorAll('#dcView img');var ok=false;im.forEach(function(x){if((x.getAttribute('src')||'').indexOf('data:image/jpeg;base64,')===0)ok=true});var txt=document.getElementById('dcView').textContent;return JSON.stringify({thumb:ok,title:txt.indexOf('مسح قديم')>=0})})()`);
+    t = await js(`(async function(){localStorage.setItem('pq5_dc',JSON.stringify([{id:'oldf',title:'مسح قديم',name:'old_scan.jpg',type:'image/jpeg',size:1,blob:'oldf',at:1,folder:false}]));go('documents');await new Promise(function(r){setTimeout(r,1200)});var im=document.querySelectorAll('#dcView img');var ok=false;im.forEach(function(x){if((x.getAttribute('src')||'').indexOf('data:image/jpeg;base64,')===0&&x.complete&&x.naturalWidth>0)ok=true});var txt=document.getElementById('dcView').textContent;return JSON.stringify({thumb:ok,title:txt.indexOf('مسح قديم')>=0})})()`);
     let r6 = {};
     try { r6 = JSON.parse(t || '{}'); } catch (_) {}
-    R('بطاقة الملف في الواجهة تعرض مصغّره من سجله (بلا تحميل الملف كاملاً) واسمه', r6.thumb === true && r6.title === true, t.slice(0, 160));
+    // يُشترط أن تكون صورة المصغّر محمَّلة فعلاً (naturalWidth>0) لا أن يبدأ عنوانها بالبادئة الصحيحة فقط
+    R('بطاقة الملف في الواجهة تعرض مصغّراً محمَّلاً فعلاً من سجله (بلا تحميل الملف كاملاً) واسمه', r6.thumb === true && r6.title === true, t.slice(0, 160));
   } catch (e) { R('قسم الترحيل بلا خطأ', false, e.message); }
 
   try { fs.rmSync(pagesDir, { recursive: true, force: true }); } catch (_) {}

@@ -243,10 +243,11 @@
 
   // ---------- ملفات وصور ----------
   E.readText = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsText(file, 'utf-8'); });
-  // الصورة تُصغَّر قبل حفظها (تُخزن داخل قاعدة النظام) فتبقى القاعدة خفيفة
+  // الصورة تُصغَّر قبل حفظها (تُخزن داخل قاعدة النظام) فتبقى القاعدة خفيفة.
+  // الشفاف يُرسم فوق الأبيض: كانت صورة شعار شفاف تُخزَّن بخلفية سوداء
   E.readImage = (file) => new Promise((ok) => {
     const r = new FileReader();
-    r.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, 360 / Math.max(img.width, img.height, 1)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.82)); }; img.onerror = () => ok(null); img.src = r.result; };
+    r.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, 360 / Math.max(img.width, img.height, 1)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.82)); }; img.onerror = () => ok(null); img.src = r.result; };
     r.onerror = () => ok(null);
     r.readAsDataURL(file);
   });

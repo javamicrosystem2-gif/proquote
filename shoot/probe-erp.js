@@ -89,10 +89,25 @@ async function run() {
     R('قاعدة ERP تُنشأ ملفاً مستقلاً c<id>.erp.db عند أول فتح', erpDb.hasFile(cid) && fs.existsSync(erpFile));
     const store = erpDb.get(cid), d = store.db;
     const tables = erpDb.listTables(d);
-    R('المخطط يُرحَّل مرة واحدة (user_version = 3) وبجداوله الكاملة', erpDb.schemaVersion(d) === 3 && tables.length >= 29 && tables.includes('professions') && tables.includes('recipes') && tables.includes('orders') && tables.includes('einvoices'), tables.length + ' جدولاً');
+    R('المخطط يُرحَّل مرة واحدة (user_version = 4) وبجداوله الكاملة', erpDb.schemaVersion(d) === 4 && tables.length >= 29 && tables.includes('professions') && tables.includes('recipes') && tables.includes('orders') && tables.includes('einvoices'), tables.length + ' جدولاً');
     const fk = d.pragma('foreign_keys', { simple: true });
     R('القاعدة تُفتح بقيود المراجع المفعلة', fk === 1);
     R('الملف لا يضع أي مفتاح في المفاتيح العامة (kv) عند الإنشاء', JSON.stringify(db.getAll()) === snap0);
+
+    // وضع تطوير سريع (PQ_PROBE_FAST=catalog): أدوات شاشة الأصناف وحدها — خلفية ثم واجهة — بلا بقية الفحص
+    if (process.env.PQ_PROBE_FAST === 'catalog') {
+      // أدوار مستخدمي الفحص (في السير العادي يضعها فحصُ الأدوار قبل هنا): تُوضع هنا إن لم توجد
+      for (const [u, r] of [['u_viw', 'viewer'], ['u_cas', 'cashier']]) d.prepare("INSERT INTO erp_users(user_id,role,branches,max_discount,at,by) VALUES(?,?,'[\"*\"]',0,?,NULL) ON CONFLICT(user_id) DO NOTHING").run(u, r, Date.now());
+      try { await require('./probe-erp-catalog').run({ T, A, E, M, as, d }); } catch (e) { R('أدوات الأصناف في الخلفية بلا استثناء', false, String(e && e.message).slice(0, 300)); }
+      try { await require('./probe-erp-ui').run({ R, T, sleep, db, cid, d: erpDb.get(cid).db }); } catch (e) { R('أدوات الأصناف في الواجهة بلا استثناء', false, String(e && e.message).slice(0, 300)); }
+      const pass = out.filter((l) => l.startsWith('✅')).length, fail = out.filter((l) => l.startsWith('✗')).length;
+      log('===== PROBE ERP FAST (catalog tools): ' + pass + ' PASS / ' + fail + ' FAIL =====');
+      clearTimeout(timer);
+      try { win.destroy(); } catch (_) {}
+      await sleep(300);
+      app.exit(fail ? 1 : 0);
+      return;
+    }
 
     await T('سجل المهن: 20 مهنة، لكل منها حقول صنف وعميل وسطر بيع ومسميات مستندات', async () => {
       const x = await M.call('meta.registry');
@@ -885,7 +900,7 @@ async function run() {
       const x = await M.call('meta.audit', { q: 'sale.void' });
       A(x.ok && x.data.total >= 1 && x.data.rows[0].action === 'sale.void', JSON.stringify(x.data && x.data.rows[0]));
       const s = await M.call('meta.stats');
-      A(s.ok && s.data.products > 9 && s.data.branches === 4 && s.data.sales > 15 && s.data.schema === 3 && s.data.pendingSync > 0, JSON.stringify([s.data.products, s.data.branches, s.data.sales, d.prepare('SELECT name FROM branches').all().map(b => b.name)]));
+      A(s.ok && s.data.products > 9 && s.data.branches === 4 && s.data.sales > 15 && s.data.schema === 4 && s.data.pendingSync > 0, JSON.stringify([s.data.products, s.data.branches, s.data.sales, d.prepare('SELECT name FROM branches').all().map(b => b.name)]));
       const dv = await C.call('meta.audit'); A(E(dv, 'FORBIDDEN'), JSON.stringify(dv.error));
       return s.data.pendingSync + ' سجلاً جاهزة للمزامنة';
     });
@@ -1003,7 +1018,7 @@ async function run() {
       const raw = JSON.parse(fs.readFileSync(bak, 'utf8'));
       A(raw.ext && raw.ext.erp && typeof raw.ext.erp.snap === 'string' && raw.meta.companyId === Number(cid), 'ext.erp');
       const snap = erpDb.unpack(raw.ext.erp.snap);
-      A(snap.v === 3 && snap.tables.sales.length === before && snap.tables.products.length > 9 && Array.isArray(snap.tables.einvoices), 'snapshot v ' + snap.v);
+      A(snap.v === 4 && snap.tables.sales.length === before && snap.tables.products.length > 9 && Array.isArray(snap.tables.einvoices), 'snapshot v ' + snap.v);
       d.prepare('DELETE FROM sale_items').run(); d.prepare('DELETE FROM sale_payments').run(); d.prepare('DELETE FROM sales').run(); d.prepare('DELETE FROM stock_moves').run(); const gp = d.prepare("SELECT id FROM products WHERE name = 'زجاج عادي 6م'").get().id; d.prepare('DELETE FROM products WHERE id = ?').run(gp);
       A(d.prepare('SELECT COUNT(*) AS c FROM sales').get().c === 0, 'deleted');
       db.restoreBackup(bak);
@@ -1627,7 +1642,10 @@ async function run() {
       }
     });
 
-    // ---------- الجزء الثاني: الواجهة الحقيقية على البيانات نفسها (shoot/probe-erp-ui.js) ----------
+    // ---------- أدوات شاشة الأصناف في الخلفية: مصغّر الصورة، توليد كود/باركود غير مكررين، بحث الماسح ----------
+    try { await require('./probe-erp-catalog').run({ T, A, E, M, as, d }); }
+    catch (e) { R('أدوات الأصناف في الخلفية بلا استثناء', false, String(e && e.message).slice(0, 300)); }
+
     // ---------- الجزء الثاني: الواجهة الحقيقية على البيانات نفسها (shoot/probe-erp-ui.js) ----------
     await T('════════ الجزء الثاني: واجهة ERP ════════', async () => {
       const usersBefore = db.getItem('pq5_usr');

@@ -89,6 +89,15 @@ if (process.env.PQTEST_USERDATA && !DBTEST_MODE) {
   try { fs.mkdirSync(process.env.PQTEST_USERDATA, { recursive: true }); app.setPath('userData', process.env.PQTEST_USERDATA); }
   catch (e) { console.error('[startup] تعذر عزل مجلد البيانات:', e.message); }
 }
+// للاختبار فقط: PQTEST_FAKE_CAM=<ملف y4m> يجعل كروميوم يرى كاميرا وهمية تعرض هذا الفيديو
+// (فحص مسح الباركود بالكاميرا في ERP بلا جهاز تصوير حقيقي — shoot/fake-cam.js يرسم الباركود)
+if (process.env.PQTEST_FAKE_CAM) {
+  try { if (fs.existsSync(process.env.PQTEST_FAKE_CAM)) {
+    app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+    app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
+    app.commandLine.appendSwitch('use-file-for-fake-video-capture', process.env.PQTEST_FAKE_CAM);
+  } } catch (e) { console.error('[startup] تعذر تفعيل الكاميرا الوهمية:', e.message); }
+}
 
 // ===== نسخة واحدة لكل مجلد بيانات =====
 // برنامجان على مجلد البيانات نفسه يفسد أحدهما الآخر دون أن يظهر ذلك: كل واحد يعمل
@@ -164,7 +173,6 @@ const productImport = require('./product-import');
 const filestore = require('./filestore');
 const dataMigrations = require('./data-migrations');
 const einvoice = require('./einvoice');
-const { PDFDocument } = require('pdf-lib');
 const bootstore = require('./bootstore');
 
 // قبل إنشاء أي نافذة: الـ preload يستدعي storage:boot بشكل متزامن عند تحميل الصفحة
@@ -894,41 +902,8 @@ ipcMain.handle('print:html', async (_evt, o) => {
 // ===== الماسح الضوئي (Windows Image Acquisition عبر PowerShell) =====
 ipcMain.handle('scanner:acquire', async (_evt, cfg) => require('./scanner').acquireScanner(cfg));
 
-ipcMain.handle('dc:mergeAll', async (_evt, payload) => {
-  try {
-    const files = (payload && payload.files || []).filter(x => x && x.data);
-    if (!files.length) return { ok: false, error: 'لا توجد ملفات للدمج' };
-    const out = await PDFDocument.create();
-    let pages = 0;
-    for (const x of files) {
-      const b64 = String(x.data || '').split(',')[1] || '';
-      const buf = Buffer.from(b64, 'base64');
-      const mime = String(x.type || '').toLowerCase();
-      try {
-        if (mime.includes('pdf')) {
-          const src = await PDFDocument.load(buf, { ignoreEncryption: true });
-          const cp = await out.copyPages(src, src.getPageIndices());
-          cp.forEach(pg => { out.addPage(pg); pages++; });
-        } else if (mime.includes('png')) {
-          const img = await out.embedPng(buf);
-          const pg = out.addPage([img.width, img.height]);
-          pg.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
-          pages++;
-        } else if (mime.includes('jpeg') || mime.includes('jpg')) {
-          const img = await out.embedJpg(buf);
-          const pg = out.addPage([img.width, img.height]);
-          pg.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
-          pages++;
-        }
-      } catch (e) { console.error('[dc-merge] skip', (x.title || x.name || ''), e.message); }
-    }
-    if (!pages) return { ok: false, error: 'تعذر دمج الملفات — الصيغ غير مدعومة للدمج' };
-    const bytes = await out.save();
-    return { ok: true, pages, b64: Buffer.from(bytes).toString('base64'), name: ((payload && payload.name) || 'folder') };
-  } catch (e) {
-    return { ok: false, error: (e && e.message) || 'فشل الدمج' };
-  }
-});
+// دمج مستندات ملف في PDF واحد (صفحات A4 لكل صورة، وملفات PDF تُنسخ صفحاتها) — dc-merge.js
+ipcMain.handle('dc:mergeAll', (_evt, payload) => require('./dc-merge').mergeAll(payload));
 
 ipcMain.handle('einvoice:authorities', () => einvoice.listAuthorities());
 ipcMain.handle('einvoice:list', () => einvoice.listProfiles());
